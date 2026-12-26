@@ -1,0 +1,1 @@
+{ "compilerOptions": { "target":"ES2022","module":"ESNext","moduleResolution":"Bundler","strict":true,"skipLibCheck":true,"noEmit":true,"allowImportingTsExtensions":true,"lib":["ES2023","DOM","DOM.Iterable"],"types":["node"],"noImplicitReturns":false }, "include":["shared","server","client","tests"], "exclude":["server/worker.ts"] }
