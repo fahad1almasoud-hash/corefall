@@ -1,0 +1,2 @@
+/** Safari may empty a page's own storage after a week without a visit. A cookie set by the server survives, so the phone's key is kept there too. */
+export function keyCookie(type: string | null | undefined, body: string, https: boolean): string | null { if (!(type ?? '').startsWith('application/json')) return null; let k = ''; try { k = String(JSON.parse(body).k ?? ''); } catch { return null; } return /^[0-9a-f]{32,64}$/.test(k) ? `cf_id=${k}; Max-Age=34560000; Path=/; SameSite=Lax${https ? '; Secure' : ''}` : null; }

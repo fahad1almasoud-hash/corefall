@@ -4,7 +4,7 @@
   "main": "dist/worker/index.mjs",
   "no_bundle": true,
   "compatibility_date": "2026-06-01",
-  "assets": { "directory": "dist/public", "binding": "ASSETS", "run_worker_first": ["/ws", "/health"] },
+  "assets": { "directory": "dist/public", "binding": "ASSETS", "run_worker_first": ["/ws", "/health", "/id"] },
   "durable_objects": { "bindings": [{ "name": "WORLD", "class_name": "World" }] },
   "migrations": [{ "tag": "v1", "new_sqlite_classes": ["World"] }],
   "vars": { "INVITE_CODE": "", "OPEN_ALL": "1" }

@@ -1,6 +1,6 @@
 {
   "name": "corefall",
-  "version": "0.4.1",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "description": "COREFALL — online open-world transforming-robot combat game",

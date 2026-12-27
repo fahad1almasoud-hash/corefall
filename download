@@ -1,0 +1,6 @@
+node_modules/
+.wrangler/
+*.db
+*.db-wal
+*.db-shm
+dist/tests.mjs

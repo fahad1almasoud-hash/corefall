@@ -1,0 +1,19 @@
+import WebSocket from 'ws'; import { decodeSnap, encodeInputs, type Snap } from '../shared/protocol.ts'; import { B, newBody, stepBody, type Body, type Input } from '../shared/move.ts'; import { computeStats, type RStats } from '../shared/build.ts'; import { Collider } from '../shared/world/collide.ts'; import { pivot } from '../shared/aim.ts';
+export const keyOf = (n: string) => [...new TextEncoder().encode(n + 'corefall-test-player')].map(x => x.toString(16).padStart(2, '0')).join('').slice(0, 64).padEnd(32, '0');
+export const sleep = (ms: number) => new Promise(r => setTimeout(r, ms));
+/** A scripted player that speaks the real protocol over a real socket, with the same prediction code as the game client. */
+export class Bot {
+  ws!: WebSocket; me: any; room: any; snap: Snap | null = null; info = new Map<number, any>(); msgs: any[] = []; ev: any[][] = []; seq = 0; yaw = 0; pitch = 0; btn = 0; pend: Input[] = []; body: Body = newBody(); st: RStats | null = null; col = new Collider(); err: number[] = []; tick: any; tok = ''; bytes = 0; predict = true; aim: (() => void) | null = null; hist: { x: number; y: number; z: number }[] = [];
+  constructor(public name: string, public url: string) { this.tok = keyOf(name); }
+  connect() { return new Promise<void>((ok, no) => { this.ws = new WebSocket(this.url); this.ws.binaryType = 'arraybuffer'; this.ws.on('open', () => { clearInterval(this.beat); this.beat = setInterval(() => this.ws.readyState === 1 && this.send({ t: 'ping', c: 0 }), 4000); ok(); }); this.ws.on('error', no); this.ws.on('message', (d: any, bin: boolean) => { this.bytes += d.byteLength ?? d.length; if (bin) this.onSnap(decodeSnap(d as ArrayBuffer)); else this.onMsg(JSON.parse(Buffer.from(d).toString())); }); }); }
+  onMsg(m: any) { this.msgs.push(m); if (m.t === 'me') this.me = m; if (m.t === 'room') { this.room = m; this.info.clear(); this.st = null; this.pend = []; this.seq = 0; this.snap = null; } if (m.t === 'u') for (const u of m.u) { this.info.set(u.id, u); if (u.id === this.room?.me) this.st = computeStats(u.look); } if (m.t === 'e') for (const e of m.e) { this.ev.push(e); if (e[0] === 'pD') this.col.down[e[1]] = 1; } }
+  onSnap(s: Snap) { this.snap = s; if (!s.self || !this.st) return; this.pend = this.pend.filter(i => i.seq > s.self!.ack); const b = { ...s.self.body }; for (const i of this.pend) stepBody(b, i, this.st, this.col); if (this.predict && s.self.ack > 20) this.err.push(Math.hypot(b.x - this.body.x, b.y - this.body.y, b.z - this.body.z)); this.body = b; }
+  send(o: any) { this.ws.send(JSON.stringify(o)); }
+  async wait(f: (m: any) => boolean, ms = 5000, what = '') { const t = Date.now(); let i = 0; for (;;) { for (; i < this.msgs.length; i++) if (f(this.msgs[i])) return this.msgs[i]; if (Date.now() - t > ms) throw new Error(`${this.name}: timeout ${what || f.toString()}`); await sleep(20); } }
+  async until(f: () => any, ms = 8000, what = '') { const t = Date.now(); while (!f()) { if (Date.now() - t > ms) throw new Error(`${this.name}: timeout ${what || f.toString()}`); await sleep(20); } }
+  run() { this.tick = setInterval(() => { if (!this.st || !this.snap || this.ws.readyState !== 1) return; this.aim?.(); const L: Input[] = []; for (let k = 0; k < 2; k++) { const i = { seq: ++this.seq, b: this.btn, yaw: this.yaw, pitch: this.pitch, rt: this.snap.t - 100 }; L.push(i); this.pend.push(i); stepBody(this.body, i, this.st, this.col); } this.ws.send(encodeInputs(L)); }, 1000 / 15); }
+  ent(id: number) { return this.snap?.ents.find(e => e.id === id); }
+  aimAt(id: number) { const e = this.ent(id); if (!e) return; for (let k = 0; k < 3; k++) { const p = pivot(this.body, this.yaw), dx = e.x - p[0], dy = e.y + (e.tf > 0.5 ? 1.5 : 5.2) - p[1], dz = e.z - p[2]; this.yaw = Math.atan2(dx, dz); this.pitch = Math.atan2(dy, Math.hypot(dx, dz)); } }
+  beat: any; stop() { clearInterval(this.beat); clearInterval(this.tick); this.ws.close(); }
+}
+export { B };
