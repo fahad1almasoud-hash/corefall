@@ -10,12 +10,12 @@ import { FL, SNAP_EVERY, encodeSnap, type EntSnap } from '../shared/protocol.ts'
 import { Collider } from '../shared/world/collide.ts';
 import { HUB, PROP, terrainY } from '../shared/world/gen.ts';
 import { TRAFFIC, trafficPos, worldTime, type Car } from '../shared/world/env.ts';
-import { Unit } from './unit.ts';
+import { Unit } from './unit.ts'; import { castSuper, meleeMul, onBoom, onMelee, onShot, onSwing, preHit, stepPools, type Pool } from './supers.ts';
 import { Brain, think } from './ai.ts';
 import type { Hub, Session } from './hub.ts';
 import type { Mode } from './modes.ts';
 
-export interface Proj { id: number; own: number; team: number; m: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; splash: number; pen: number; crit: number; home: number; tgt: number; fx: string; grav: number; w: string; rt: number; st?: Hit['st'] }
+export interface Proj { id: number; own: number; team: number; m: number; x: number; y: number; z: number; vx: number; vy: number; vz: number; life: number; dmg: number; splash: number; pen: number; crit: number; home: number; tgt: number; fx: string; grav: number; w: string; rt: number; st?: Hit['st']; bn?: number }
 export interface Pickup { id: number; k: 'weapon' | 'repair' | 'energy' | 'shield' | 'data' | 'alloy' | 'crate' | 'node'; x: number; y: number; z: number; tier: number; item?: any; at?: number }
 export interface Hit { crit?: boolean; melee?: boolean; splash?: boolean; w?: string; stag?: number; ram?: boolean; pierce?: boolean; st?: 'burn' | 'chill' | 'shock' }
 const car: Car = { id: 0, x: 0, y: 0, z: 0, yaw: 0 }, pose = [0, 0, 0, 0, 0];
@@ -24,7 +24,7 @@ const NOIN: Input = { seq: 0, b: 0, yaw: 0, pitch: 0, rt: 0 };
 export class Room {
   units = new Map<number, Unit>(); col = new Collider(); projs: Proj[] = []; picks = new Map<number, Pickup>(); t: number; n = 0; private nid = 1; private pid = 1;
   propHp = new Map<number, number>(); propUp = new Map<number, number>(); traf = new Map<number, number>(); boom: { at: number; x: number; y: number; z: number; r: number; d: number; own: number }[] = [];
-  evq: { x: number; z: number; e: any[]; to?: number }[] = []; over = false; idle = 0; perf = 0;
+  pools: Pool[] = []; pets: { id: number; own: number; until: number }[] = []; evq: { x: number; z: number; e: any[]; to?: number }[] = []; over = false; idle = 0; perf = 0;
   constructor(public hub: Hub, public id: string, public mode: Mode, now = Date.now()) { this.t = now; mode.room = this; mode.init(); }
   get sec() { return this.t / 1000; }
   nextId() { do { this.nid = (this.nid % 65000) + 1; } while (this.units.has(this.nid) || this.picks.has(this.nid)); return this.nid; }
@@ -65,7 +65,7 @@ export class Room {
 
   simulate(u: Unit, i: Input) {
     const dt = TICK, b = u.b, s = u.s; u.clock += dt; u.st.time += dt; const edge = (k: number) => (i.b & k) !== 0 && (u.prev & k) === 0, on = (k: number) => (i.b & k) !== 0;
-    u.cd = Math.max(0, u.cd - dt); u.invuln = Math.max(0, u.invuln - dt); u.reveal = Math.max(0, u.reveal - dt); u.comboT = Math.max(0, u.comboT - dt); if (u.act > 0 && (u.act -= dt) <= 0) { u.cloak = false; } u.chill = Math.max(0, u.chill - dt); u.shock = Math.max(0, u.shock - dt); u.off = Math.max(0, u.off - dt); u.dome = Math.max(0, u.dome - dt); if (u.burn > 0 && !u.dead) { u.burn = Math.max(0, u.burn - dt); if ((u.slot++ % 15) === 0) this.damage(u, 9, 0.6, Z.torso, this.units.get(u.burnBy) ?? null, { w: 'burn' }); }
+    u.cd = Math.max(0, u.cd - dt); u.stone = Math.max(0, u.stone - dt); if (u.kind === 'player' && !u.dead) u.sup = Math.min(1, u.sup + dt / (u.ses?.user?.d.easy ? 22 : 36)); u.invuln = Math.max(0, u.invuln - dt); u.reveal = Math.max(0, u.reveal - dt); u.comboT = Math.max(0, u.comboT - dt); if (u.act > 0 && (u.act -= dt) <= 0) { u.cloak = false; } u.chill = Math.max(0, u.chill - dt); u.shock = Math.max(0, u.shock - dt); u.off = Math.max(0, u.off - dt); u.dome = Math.max(0, u.dome - dt); if (u.burn > 0 && !u.dead) { u.burn = Math.max(0, u.burn - dt); if ((u.slot++ % 15) === 0) this.damage(u, 9, 0.6, Z.torso, this.units.get(u.burnBy) ?? null, { w: 'burn' }); }
     if (u.dead) { u.prev = i.b; return; }
     // server-owned modifiers that prediction consumes
     const legs = u.hp[Z.legs] <= 0; let slow = legs ? 0.5 : 0.8 + 0.2 * Math.min(1, u.hp[Z.legs] / u.max[Z.legs] * 2); if (u.act > 0 && s.ability === 'bastion') slow *= 0.65; if (u.downed) slow = 0.22; if (u.repairing) slow *= 0.35; if (u.chill > 0) slow *= 0.6; if (u.act > 0 && s.ability === 'rage') slow *= 1.2; if (u.shock > 0) u.b.energy = Math.max(0, u.b.energy - 16 * dt); if (u.mel) slow *= 0.7; b.slow = slow; b.jets = u.hp[Z.back] > 0 ? 1 : 0;
@@ -92,12 +92,14 @@ export class Room {
     // weapons
     if (on(B.reload) && !u.downed) for (let m = 0; m < 4; m++) { const ws = s.weapons[m], w = u.w[m]; if (ws && ws.mag && w.ammo < ws.mag && w.rel <= 0 && ws.kind !== 'beam') w.rel = ws.reload; }
     if (!busy && !u.blocking && u.off <= 0 && !(u.mel && !u.mel.done)) { if (on(B.fireR)) this.fire(u, 0, i); if (on(B.fireL)) this.fire(u, 1, i); if (on(B.fireS)) { this.fire(u, 2, i); this.fire(u, 3, i); } }
+    if (edge(B.super) && u.kind === 'player' && u.sup >= 0.999 && !u.downed && b.root <= 0) { u.sup = 0; castSuper(this, u, i); u.ses?.count('supers', 1); }
     if (edge(B.ability) && u.cd <= 0 && !busy) this.ability(u, i);
     if (edge(B.use)) this.mode.use(u); if (on(B.use)) this.reviving(u, dt);
     u.prev = i.b;
   }
 
   // ------------------------------------------------------------------ weapons
+  aimAt(u: Unit, i: Input, max: number) { const p = this.aimPoint(u, i, max, 0); return [p[0], p[1], p[2]] as [number, number, number]; }
   private aimPoint(u: Unit, i: Input, max: number, rt: number): [number, number, number, Unit | null] {
     const d = dirOf(i.yaw, i.pitch), p = pivot(u.b, i.yaw, u.scale, u.rig), g = this.col.ray(p[0], p[1], p[2], d[0], d[1], d[2], max); const h = this.rayUnits(u, p[0], p[1], p[2], d[0], d[1], d[2], g.t, rt); const t = h ? h.t : g.t; return [p[0] + d[0] * t, p[1] + d[1] * t, p[2] + d[2] * t, h?.u ?? null];
   }
@@ -120,12 +122,14 @@ export class Room {
       const jx = (Math.random() - 0.5 + Math.random() - 0.5) * spread, jy = (Math.random() - 0.5 + Math.random() - 0.5) * spread; let ex = dx + dz * jx, ey = dy + jy, ez = dz - dx * jx; const q = Math.hypot(ex, ey, ez); ex /= q; ey /= q; ez /= q;
       if (ws.kind === 'proj') { const tgt = ws.homing ? this.lockTarget(u, ex, ey, ez, ws.range)?.id ?? 0 : 0; this.launch(u, m, o, [ex * ws.vel, ey * ws.vel + (ws.grav ? ws.grav * l / ws.vel * 0.5 : 0), ez * ws.vel], ws, dmg, pen, crit, tgt); continue; }
       const g = this.col.ray(o[0], o[1], o[2], ex, ey, ez, ws.range), h = this.rayUnits(u, o[0], o[1], o[2], ex, ey, ez, g.t, rt), t = h ? h.t : g.t, hx = o[0] + ex * t, hy = o[1] + ey * t, hz = o[2] + ez * t;
-      if (h) { anyHit = true; const fall = 1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1); this.damage(h.u, dmg * fall, pen, h.zone, u, { crit: Math.random() < crit, w: ws.id, st: ws.st }); if (ws.arc) { const v = [...this.units.values()].find(v => v !== h.u && !v.dead && this.hostile(u, v) && dist2(v.b.x, v.b.z, h.u.b.x, h.u.b.z) < 16); if (v) { this.damage(v, dmg * 0.6, pen, Z.torso, u, { w: ws.id, st: ws.st }); this.ev(v.b.x, v.b.z, 's', h.u.id, 9, r1(v.b.x), r1(v.b.y + 5), r1(v.b.z), 2, 'arc'); } } }
+      if (h) { anyHit = true; const pl = u.kind === 'player', fall = (1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1)) * (pl ? preHit(u, m, ws, h.u, u.clock) : 1); if (pl) { onShot(this, u, m, ws, h.u, dmg, hx, hy, hz, ex, ez); if (ws.id === 'w_sniper' || ws.id === 'w_rail') this.pierce(u, h.u, [hx, hy, hz], [ex, ey, ez], ws, dmg * 0.8, pen, g.t - t); } this.damage(h.u, dmg * fall, pen, h.zone, u, { crit: Math.random() < crit, w: ws.id, st: ws.st }); if (ws.arc) { const v = [...this.units.values()].find(v => v !== h.u && !v.dead && this.hostile(u, v) && dist2(v.b.x, v.b.z, h.u.b.x, h.u.b.z) < 16); if (v) { this.damage(v, dmg * 0.6, pen, Z.torso, u, { w: ws.id, st: ws.st }); this.ev(v.b.x, v.b.z, 's', h.u.id, 9, r1(v.b.x), r1(v.b.y + 5), r1(v.b.z), 2, 'arc'); } } }
       else if (g.kind === 3) this.hurtProp(g.id, dmg, u.id); else this.hitTraffic(o, [ex, ey, ez], t, dmg, u.id);
       this.ev(o[0], o[2], 's', u.id, m, r1(hx), r1(hy), r1(hz), h ? 2 : g.kind ? 1 : 0, ws.fx);
     }
     if (anyHit) u.st.hits++;
   }
+  /** Rail shots carry on through bodies; the railgun also bursts where it finally stops. */
+  private pierce(u: Unit, first: Unit, o: number[], d: number[], ws: WStats, dmg: number, pen: number, left: number) { let n = 0; for (const v of this.units.values()) { if (v === first || v.dead || !this.hostile(u, v) || n >= (ws.id === 'w_rail' ? 6 : 2)) continue; const t = rayUnit(o[0], o[1], o[2], d[0], d[1], d[2], left, v.b.x, v.b.y, v.b.z, v.b.yaw, v.b.tf, v.scale, 0.3, v.rig); if (t < 0) continue; n++; this.damage(v, dmg, pen, zoneOut.z, u, { w: ws.id }); } const e = [o[0] + d[0] * left, o[1] + d[1] * left, o[2] + d[2] * left]; this.ev(o[0], o[2], 'sp', u.id, '', 'thru', r1(o[0]), r1(o[1]), r1(o[2]), r1(e[0]), r1(e[1]), r1(e[2])); if (ws.id === 'w_rail') { this.ev(e[0], e[2], 'x', 0, r1(e[0]), r1(e[1]), r1(e[2]), 6, 'rail'); this.explode(e[0], e[1], e[2], 6, dmg * 0.4, u, 'rail', ws.id); } }
   lockTarget(u: Unit, dx: number, dy: number, dz: number, range: number): Unit | null { let best: Unit | null = null, bs = 0.9; for (const v of this.units.values()) { if (v.dead || v.cloak || !this.hostile(u, v)) continue; const x = v.b.x - u.b.x, y = v.b.y - u.b.y, z = v.b.z - u.b.z, d = Math.hypot(x, y, z); if (d > range) continue; const c = (x * dx + y * dy + z * dz) / (d || 1); if (c > bs) { bs = c; best = v; } } return best; }
   launch(u: Unit, m: number, o: number[], v: number[], ws: Pick<WStats, 'splash' | 'fx' | 'id'> & Partial<WStats>, dmg: number, pen: number, crit: number, tgt: number) {
     const p: Proj = { id: this.pid = (this.pid % 60000) + 1, own: u.id, team: u.team, m, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], life: 7, dmg, splash: ws.splash, pen, crit, home: tgt ? ws.homing ?? 2.4 : 0, tgt, fx: ws.fx, grav: ws.grav ?? 0, w: ws.id, rt: 0, st: ws.st }; this.projs.push(p);
@@ -136,10 +140,13 @@ export class Room {
     for (const p of this.projs) {
       const own = this.units.get(p.own) ?? null; if (p.tgt) { const v = this.units.get(p.tgt); if (v && !v.dead && !v.cloak) { const dx = v.b.x - p.x, dy = v.b.y + (v.b.tf > 0.5 ? 1.6 : 5) * v.scale - p.y, dz = v.b.z - p.z, l = Math.hypot(dx, dy, dz) || 1, sp = Math.hypot(p.vx, p.vy, p.vz), k = clamp(p.home * dt, 0, 1); p.vx += (dx / l * sp - p.vx) * k; p.vy += (dy / l * sp - p.vy) * k; p.vz += (dz / l * sp - p.vz) * k; } }
       p.vy -= p.grav * dt; const l = Math.hypot(p.vx, p.vy, p.vz) || 1, d = l * dt, ex = p.vx / l, ey = p.vy / l, ez = p.vz / l, g = this.col.ray(p.x, p.y, p.z, ex, ey, ez, d), h = this.rayUnits(own, p.x, p.y, p.z, ex, ey, ez, g.t, 0, 0.5);
+      if (g.kind === 1 && !h && p.w === 'w_grenade' && own && (p.bn ?? 0) < 2) { // bounces
+        const x = p.x + ex * Math.max(0, g.t - 0.3), y = p.y + ey * Math.max(0, g.t - 0.3), z = p.z + ez * Math.max(0, g.t - 0.3), q = p.vx * g.nx + p.vy * g.ny + p.vz * g.nz; this.ev(x, z, 'x', p.id, r1(x), r1(y), r1(z), 0, 'shell'); p.id = this.pid = (this.pid % 60000) + 1; p.bn = (p.bn ?? 0) + 1; p.vx = (p.vx - 2 * q * g.nx) * 0.72; p.vy = (p.vy - 2 * q * g.ny) * 0.62; p.vz = (p.vz - 2 * q * g.nz) * 0.72; p.x = x; p.y = y; p.z = z; this.ev(x, z, 'p', p.id, own.id, -1, r1(x), r1(y), r1(z), r1(p.vx), r1(p.vy), r1(p.vz), p.fx, p.grav, 0, 0); keep.push(p); continue;
+      }
       if (h || g.kind || (p.life -= dt) <= 0) {
         const t = h ? h.t : g.t, x = p.x + ex * t, y = p.y + ey * t, z = p.z + ez * t; const cr = Math.random() < p.crit;
         if (h) { this.damage(h.u, p.dmg * (p.splash > 2 ? 0.7 : 1), p.pen, h.zone, own, { crit: cr, w: p.w, st: p.st, stag: p.fx === 'sonic' ? 30 : 0 }); if (own) own.st.hits++; } if (g.kind === 3 && !h) this.hurtProp(g.id, p.dmg, p.own);
-        if (p.splash > 0.5) this.explode(x, y, z, p.splash, p.dmg * (p.splash > 2 ? 0.55 : 0.2), own, p.fx, p.w, h?.u); if (p.fx === 'void') this.wells.push({ x, y, z, t: 1.6, own: p.own, r: 24 }); this.ev(x, z, 'x', p.id, r1(x), r1(y), r1(z), p.splash, p.fx); continue;
+        if (p.splash > 0.5) this.explode(x, y, z, p.splash, p.dmg * (p.splash > 2 ? 0.55 : 0.2), own, p.fx, p.w, h?.u); if (own?.kind === 'player') onBoom(this, p, x, y, z, own, h?.u ?? null); if (p.fx === 'void') this.wells.push({ x, y, z, t: 1.6, own: p.own, r: 24 }); this.ev(x, z, 'x', p.id, r1(x), r1(y), r1(z), p.splash, p.fx); continue;
       }
       p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; keep.push(p);
     }
@@ -168,11 +175,11 @@ export class Room {
   private inReach(u: Unit, v: Unit, reach: number) { const dx = v.b.x - u.b.x, dz = v.b.z - u.b.z, d = Math.hypot(dx, dz); return d < reach + 1.2 + (v.scale - 1) * 2 && Math.abs(v.b.y - u.b.y) < 7 * v.scale && Math.abs(wrap(Math.atan2(dx, dz) - u.b.yaw)) < 1.15 + (d < 3.5 ? 1 : 0); }
   private finisher(u: Unit) { for (const v of this.units.values()) if (!v.dead && !v.downed && v.stagT > 0 && v.hp[Z.core] < v.max[Z.core] * 0.4 && this.hostile(u, v) && this.inReach(u, v, 8)) return v; return null; }
   private meleeHit(u: Unit, k: number) {
-    const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === 'rage' ? 1.6 : 1), reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k]; let hit = false;
+    const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === 'rage' ? 1.6 : 1), reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k]; let hit = false; const pl = u.kind === 'player'; if (pl) onSwing(this, u, k, w);
     for (const v of [...this.units.values()]) {
       if (v.dead || !this.hostile(u, v) || !this.inReach(u, v, reach)) continue; hit = true;
       const zone = k === 5 ? Z.core : u.pitch > 0.3 ? Z.head : u.pitch < -0.38 ? Z.legs : [Z.torso, Z.armL, Z.armR, Z.torso][k & 3]; const l = Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) || 1, kb = k === 4 || k === 6 ? 17 : k === 3 ? 11 : 4; v.b.vx += (v.b.x - u.b.x) / l * kb / v.scale; v.b.vz += (v.b.z - u.b.z) / l * kb / v.scale;
-      this.damage(v, base * mul, w?.pen ?? 0.05, zone, u, { melee: true, crit: Math.random() < (w?.crit ?? 0.03) + u.s.crit, w: w?.id ?? 'fist', st: w?.st, stag: (bite ? 20 : w?.stagger ?? 14) * (k === 4 ? 2.2 : k === 3 || k === 6 ? 1.5 : 1), pierce: k === 4 || k === 5 });
+      if (pl) onMelee(this, u, v, w, base); this.damage(v, base * mul * (pl ? meleeMul(u, v, w) : 1), w?.pen ?? 0.05, zone, u, { melee: true, crit: Math.random() < (w?.crit ?? 0.03) + u.s.crit, w: w?.id ?? 'fist', st: w?.st, stag: (bite ? 20 : w?.stagger ?? 14) * (k === 4 ? 2.2 : k === 3 || k === 6 ? 1.5 : 1), pierce: k === 4 || k === 5 });
       if (w?.splash) this.explode(v.b.x, v.b.y + 1, v.b.z, w.splash + 3, base * 0.25, u, 'shock', w.id, v);
     }
     if (hit && bite) this.ev(u.b.x, u.b.z, 'bt', u.id); if (hit) { u.ses?.count('melee', 1); u.st.hits++; } u.st.shots++;
@@ -207,7 +214,7 @@ export class Room {
   // ------------------------------------------------------------------ damage model
   damage(v: Unit, amt: number, pen: number, zone: number, src: Unit | null, o: Hit) {
     if (v.dead || v.invuln > 0 || v.safe || (src && src !== v && !this.hostile(src, v))) return;
-    if (src && src.safe) return; let fl = 0; if (o.crit) { amt *= 1.65; fl |= 1; } if (zone === Z.head) amt *= 1.35; amt *= v.takeMul; if (v.act > 0 && v.s.ability === 'bastion') amt *= 0.45; if (src && !o.melee) for (const g of this.units.values()) if (g.dome > 0 && !this.hostile(g, v) && dist2(g.b.x, g.b.z, v.b.x, v.b.z) < 13) { if (dist2(g.b.x, g.b.z, src.b.x, src.b.z) > 13) { amt *= 0.2; fl |= 8; } break; }
+    if (src && src.safe) return; let fl = 0; if (o.crit) { amt *= 1.65; fl |= 1; } if (zone === Z.head) amt *= 1.35; amt *= v.takeMul; if (v.stone > 0) { if (src && src !== v && !src.stone) { const q = Math.min(120, amt * 0.5); amt = 0; this.damage(src, q, 0.5, Z.torso, v, { w: 'super' }); } return; } if (v.act > 0 && v.s.ability === 'bastion') amt *= 0.45; if (src && !o.melee) for (const g of this.units.values()) if (g.dome > 0 && !this.hostile(g, v) && dist2(g.b.x, g.b.z, v.b.x, v.b.z) < 13) { if (dist2(g.b.x, g.b.z, src.b.x, src.b.z) > 13) { amt *= 0.2; fl |= 8; } break; }
     if (o.st === 'burn') { v.burn = 4; v.burnBy = src?.id ?? 0; v.chill = 0; } else if (o.st === 'chill') { v.chill = 2.6; v.burn = 0; } else if (o.st === 'shock') v.shock = 2;
     if (v.blocking && src) { const a = Math.abs(wrap(Math.atan2(src.b.x - v.b.x, src.b.z - v.b.z) - v.b.yaw)); if (a < 1.2) { if (o.melee && v.clock - v.blockT < 0.28 && !src.brain?.def.boss) { src.stagT = 1.3; src.b.root = 1.3; src.stag = 0; this.ev(v.b.x, v.b.z, 'pr', v.id, src.id); return; } const hasS = v.s.weapons.some(w => w?.kind === 'shield'); let red = (o.melee ? 0.7 : 0.25) + (hasS ? 0.3 : 0) + v.s.block; if (o.pierce) red *= 0.5; amt *= 1 - Math.min(0.92, red); v.b.energy = Math.max(0, v.b.energy - amt * 0.08); fl |= 8; } }
     v.hurtAt = this.sec; v.repairing = false; if (v.cloak) { v.reveal = 1; }
@@ -217,7 +224,7 @@ export class Room {
       if (zone === Z.core) core = left; else { const was = v.hp[zone], take = Math.min(was, left); v.hp[zone] = was - take; core = (left - take) * 0.65 + (zone === Z.torso ? take * 0.35 : take * 0.08); if (was > 0 && v.hp[zone] <= 0) { this.ev(v.b.x, v.b.z, 'zb', v.id, zone); if (src && src !== v) { src.st.parts++; src.ses?.count('parts', 1); } if (zone === Z.back && flying(v.b, v.s)) v.b.vy = -10; } }
       v.hp[Z.core] -= core; if (o.stag) { v.stag += o.stag / v.scale / v.scale; if (v.stag >= 100 && v.stagT <= 0) { v.stagT = 1.4; v.b.root = 1.4; v.stag = 0; v.mel = null; this.ev(v.b.x, v.b.z, 'sg', v.id); } }
     }
-    v.st.taken += amt; if (src && src !== v) { const h = src.owner ? this.units.get(src.owner) : src; if (h && h.act > 0 && h.s.ability === 'leech' && !h.dead) { let g = amt * 0.3; for (let k = 6; k >= 0 && g > 0; k--) { const q = Math.min(g, h.max[k] - h.hp[k]); if (q > 0) { h.hp[k] += q; g -= q; } } } const s = src.owner ? this.units.get(src.owner) ?? src : src; s.st.dmg += amt; const w = o.w ?? '?'; s.st.byW[w] = (s.st.byW[w] ?? 0) + amt; v.lastBy.set(s.id, this.sec); this.evTo(s.id, 'h', v.id, Math.round(amt), zone, fl | (v.hp[Z.core] <= 0 ? 4 : 0), r1(v.b.x), r1(v.b.y + 5 * v.scale * (v.b.tf > 0.5 ? 0.5 : 1)), r1(v.b.z)); if (v.brain) v.brain.alert(s.id, amt); }
+    v.st.taken += amt; if (src && src !== v) { const h = src.owner ? this.units.get(src.owner) : src; if (h && h.act > 0 && h.s.ability === 'leech' && !h.dead) { let g = amt * 0.3; for (let k = 6; k >= 0 && g > 0; k--) { const q = Math.min(g, h.max[k] - h.hp[k]); if (q > 0) { h.hp[k] += q; g -= q; } } } const s = src.owner ? this.units.get(src.owner) ?? src : src; s.st.dmg += amt; if (s.kind === 'player' && o.w !== 'super') s.sup = Math.min(1, s.sup + amt / 2600); const w = o.w ?? '?'; s.st.byW[w] = (s.st.byW[w] ?? 0) + amt; v.lastBy.set(s.id, this.sec); this.evTo(s.id, 'h', v.id, Math.round(amt), zone, fl | (v.hp[Z.core] <= 0 ? 4 : 0), r1(v.b.x), r1(v.b.y + 5 * v.scale * (v.b.tf > 0.5 ? 0.5 : 1)), r1(v.b.z)); if (v.brain) v.brain.alert(s.id, amt); }
     if (v.ses) this.evTo(v.id, 'd', Math.round(amt), src ? r1(src.b.x) : 0, src ? r1(src.b.z) : 0, zone, src ? 1 : 0);
     if (v.hp[Z.core] <= 0) { if (!v.downed && this.mode.canDown(v)) { v.downed = true; v.hp[Z.core] = v.max[Z.core] * 0.3; v.bleed = 30; v.revive = 0; v.invuln = 1; v.b.veh = 0; v.mel = null; this.evAll('dn', v.id, src?.id ?? 0); } else this.kill(v, src, o.w ?? ''); }
   }
@@ -233,6 +240,7 @@ export class Room {
   private stepWorld(P: Unit[]) {
     if (this.later.length) { const L = this.later.filter(l => l.at <= this.t); this.later = this.later.filter(l => l.at > this.t); for (const l of L) l.f(); }
     if (this.n % 15 === 0) for (const u of this.units.values()) if (u.act > 0 && !u.dead && u.s.ability === 'firestorm') { this.ev(u.b.x, u.b.z, 'nv', u.id, 'fire', 15); for (const v of this.foes(u, 15)) this.damage(v, 24 * u.dmgMul, 0.3, Z.torso, u, { w: 'firestorm', st: 'burn' }); }
+    stepPools(this, TICK); if (this.pets.length) { this.pets = this.pets.filter(p => { const v = this.units.get(p.id), o = this.units.get(p.own); if (!v || v.dead) return false; if (this.t > p.until || !o || o.dead) { v.dead = true; v.gone = 4; this.ev(v.b.x, v.b.z, 'sp', p.own, 'dheeb', 'wolf', r1(v.b.x), r1(v.b.y), r1(v.b.z), 5, 0); return false; } if (v.brain) { v.brain.hx = o.b.x; v.brain.hz = o.b.z; } return true; }); }
     if (this.boom.length) { const now = this.boom.filter(b => b.at <= this.t); this.boom = this.boom.filter(b => b.at > this.t); for (const b of now) { this.ev(b.x, b.z, 'x', 0, r1(b.x), r1(b.y), r1(b.z), b.r, 'fuel'); this.explode(b.x, b.y, b.z, b.r, b.d, this.units.get(b.own) ?? null, 'fuel', 'fuel'); } }
     for (const w of this.wells) { w.t -= TICK; const o = this.units.get(w.own); for (const v of this.units.values()) { if (v.dead || (o && !this.hostile(o, v))) continue; const dx = w.x - v.b.x, dz = w.z - v.b.z, d = Math.hypot(dx, dz); if (d < w.r && d > 1) { const k = 60 * TICK / v.scale; v.b.vx += dx / d * k; v.b.vz += dz / d * k; if (this.n % 10 === 0) this.damage(v, 9, 0.5, Z.legs, o ?? null, { w: 'well' }); } } } this.wells = this.wells.filter(w => w.t > 0);
     if (this.n % 30 === 0) {
@@ -258,7 +266,7 @@ export class Room {
       vis.sort((a, b) => a[0] - b[0]); vis.length = Math.min(vis.length, 40); const fresh: any[] = []; for (const [, v] of [[0, u] as [number, Unit], ...vis]) if (S.known.get(v.id) !== v.look) { S.known.set(v.id, v.look); fresh.push({ id: v.id, k: v.kind, n: v.name, hero: v.look.hero, look: v.look, team: v.team, sc: v.scale, def: v.def, own: v.owner, lv: v.ses?.level() ?? 0, r: v.s.rating }); }
       if (fresh.length) S.send({ t: 'u', u: fresh });
       const E: any[] = []; for (const e of evq) if (e.to ? e.to === u.id : Number.isNaN(e.x) || dist2(e.x, e.z, cx, cz) < 480) E.push(e.e); if (E.length) S.send({ t: 'e', e: E });
-      if (!stale) S.conn.send(encodeSnap(this.t, { body: u.b, ack: u.ack, w: u.w.map((w, k) => ({ ammo: w.ammo, heat: w.hot ? 1 : Math.min(0.99, w.heat), rel: w.rel > 0 ? clamp(w.rel / (u.s.weapons[k]?.reload || 1), 0.01, 1) : 0 })), cd: u.cd / u.s.abCd, act: u.act / (u.s.abDur || 1), stag: u.stag / 100 }, [snaps.get(u.id)!, ...vis.map(v => snaps.get(v[1].id)!)]));
+      if (!stale) S.conn.send(encodeSnap(this.t, { body: u.b, ack: u.ack, w: u.w.map((w, k) => ({ ammo: w.ammo, heat: w.hot ? 1 : Math.min(0.99, w.heat), rel: w.rel > 0 ? clamp(w.rel / (u.s.weapons[k]?.reload || 1), 0.01, 1) : 0 })), cd: u.cd / u.s.abCd, act: u.act / (u.s.abDur || 1), stag: u.stag / 100, sup: u.sup }, [snaps.get(u.id)!, ...vis.map(v => snaps.get(v[1].id)!)]));
     }
   }
 }

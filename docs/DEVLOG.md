@@ -1,6 +1,16 @@
 # Development log — COREFALL
 
-## State: 0.3.0 (26 Dec 2026)
+## State: 0.4.0 (27 Dec 2026)
+After the first real session on the owner's iPhone (Safari, bars visible, about 280 px of height).
+* **Menus.** Home is one play button and large picture tiles; a blue back button sits at the bottom of every page. Parts, heads and weapons are shown as rendered pictures. Lists have at least 200 px of the 280 available (it was 86).
+* **Super powers.** One per character (30), charged by time and damage: data in `shared/data/supers.ts`, behaviour in `server/supers.ts`, looks in `client/render/superfx.ts`. Close-range powers leap to the nearest enemy first. Two friends firing within 6 s cause a joint blast.
+* **Weapon traits.** One per weapon (41), players only. Each weapon has its own light colour and pitch.
+* **Character auras**, transformation bursts, melee trails, noisy flame particles, five show-off moves.
+* **Playing together.** Friends online appear on the home screen; one tap puts you next to them (`{t:'join'}`).
+* **Easy mode** has fewer, larger buttons and turns to the nearest enemy while firing.
+* Workshop saves by itself when leaving; its camera no longer passes behind the walls.
+
+## 0.3.0 (26 Dec 2026)
 * **Open workshop.** `OPEN_ALL` (default on): every account owns all parts and modules, recruits any character and builds any weapon for free. Old accounts keep everything they had. Raising a weapon's rarity still costs mission rewards.
 * **Body proportions.** Six sliders (height, bulk, head, shoulders, arms, legs) and six presets, saved per robot and shared with everyone. `factors()` in `shared/aim.ts` drives the drawn skeleton, the hit boxes and the camera, so what is seen is what is hit. The proportions fade out while transforming; vehicles keep their size.
 * Workshop on phones: a slot opens its own list, the footer stays on one line, the save button wakes up for sliders and typed names, the camera stays inside the room.

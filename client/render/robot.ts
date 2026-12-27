@@ -42,6 +42,13 @@ export class Robot {
   }
   setLod(l: number, vis = true) { this.detail = l; this.meshes.forEach((m, i) => (m.visible = vis && i === l)); }
   dispose() { this.mdl.refs--; this.mat.dispose(); this.sk.dispose(); this.root.removeFromParent(); }
+  emo: { k: number; t: number } | null = null;
+  /** Show-off moves: 0 wave, 1 dance, 2 flex, 3 spin, 4 cheer, 5 the short pose before a super power. */
+  private emote(dt: number, sp: number, f: number, set: (b: number, x: number, y?: number, z?: number) => void, A: Float32Array): number {
+    const e = this.emo; if (!e) return 0; e.t += dt; const L = [2.2, 4.2, 2.6, 1.6, 2.6, 0.9][e.k] ?? 2; if (e.t > L || f > 0.1 || (sp > 3 && e.k !== 5 && e.t > 0.3)) { this.emo = null; return 0; } const w = clamp(Math.min(e.t * 6, (L - e.t) * 5), 0, 1), T = e.t, m = (b: number, x: number, y = 0, z = 0) => set(b, lerp(A[b * 3], x, w), lerp(A[b * 3 + 1], y, w), lerp(A[b * 3 + 2], z, w));
+    if (e.k === 0) { m(BN.UAR, -0.2, 0, -2.6); m(BN.FAR, 0, 0, Math.sin(T * 11) * 0.55 + 0.25); m(BN.HEAD, 0, 0, Math.sin(T * 5) * 0.14); } else if (e.k === 1) { const q = Math.sin(T * 9), h = Math.sin(T * 4.5); m(BN.UAR, -1.5 + q * 0.7, 0, -0.7); m(BN.FAR, -1.2); m(BN.UAL, -1.5 - q * 0.7, 0, 0.7); m(BN.FAL, -1.2); m(BN.PELV, 0, h * 0.4, q * 0.1); m(BN.CHEST, 0, -h * 0.7, -q * 0.12); m(BN.THR, -0.3 - Math.max(0, q) * 0.6, 0, -0.18); m(BN.SHR, 0.6 + Math.max(0, q) * 0.7); m(BN.THL, -0.3 - Math.max(0, -q) * 0.6, 0, 0.18); m(BN.SHL, 0.6 + Math.max(0, -q) * 0.7); m(BN.HEAD, q * 0.15); }
+    else if (e.k === 2) { const q = Math.sin(T * 6) * 0.12; m(BN.UAR, 0, 0, -1.5); m(BN.FAR, 0, 0, -1.9 + q); m(BN.UAL, 0, 0, 1.5); m(BN.FAL, 0, 0, 1.9 - q); m(BN.CHEST, -0.16, Math.sin(T * 2.4) * 0.4); } else if (e.k === 3) { m(BN.UAR, 0, 0, -1.45); m(BN.UAL, 0, 0, 1.45); m(BN.FAR, 0); m(BN.FAL, 0); return T / L * Math.PI * 4 * w; } else if (e.k === 4) { const q = Math.abs(Math.sin(T * 7)); m(BN.UAR, 0, 0, -2.7 + q * 0.3); m(BN.UAL, 0, 0, 2.7 - q * 0.3); m(BN.FAR, -0.3); m(BN.FAL, -0.3); m(BN.THR, -q * 0.4); m(BN.SHR, q * 0.8); m(BN.THL, -q * 0.4); m(BN.SHL, q * 0.8); m(BN.HEAD, -0.3); } else { m(BN.UAR, -0.3, 0, -1.9); m(BN.UAL, -0.3, 0, 1.9); m(BN.FAR, -0.5); m(BN.FAL, -0.5); m(BN.CHEST, -0.35); m(BN.HEAD, -0.35); } return 0;
+  }
   bonePos(b: number, out = new THREE.Vector3()) { return out.copy(this.wp[b]).multiplyScalar(this.scale).applyQuaternion(this.root.quaternion).add(this.root.position); }
   weaponPos(m: number) { return this.bonePos([BN.WPR, BN.WPL, BN.PDR, BN.PDL][m]); }
   fire(m: number, k = 1) { this.recoil[m] = Math.min(1.2, this.recoil[m] + 0.55 * k); }
@@ -63,7 +70,7 @@ export class Robot {
     if (v.fl & FL.block) { set(BN.UAR, -0.75, 0.2, 0.25); set(BN.FAR, -1.5, 0, 0.55); set(BN.UAL, -0.75, -0.2, -0.25); set(BN.FAL, -1.5, 0, -0.55); A[BN.CHEST * 3] += 0.12; }
     if (v.fl & FL.repair) { set(BN.UAR, -0.5, 0, 0.1); set(BN.FAR, -1.7 + Math.sin(this.t * 9) * 0.12, 0, 0.7); A[BN.HEAD * 3] = 0.5; }
     if (v.fl & FL.stag) { A[BN.CHEST * 3] += 0.45 + Math.sin(this.t * 11) * 0.08; A[BN.ABD * 3 + 2] += Math.sin(this.t * 7) * 0.16; A[BN.HEAD * 3] += 0.45; set(BN.UAR, 0.3, 0, -0.5); set(BN.FAR, -0.4); set(BN.UAL, 0.3, 0, 0.5); set(BN.FAL, -0.4); }
-    if (v.an) this.melee(v.an, v.ap, W, set, A);
+    if (v.an) this.melee(v.an, v.ap, W, set, A); const spun = this.dead ? 0 : this.emote(dt, sp, f, set, A); if (spun) this.root.quaternion.multiply(Q.setFromAxisAngle(YA, spun));
     if (this.dead > 0) { const d = ease(this.dead); for (let i = 0; i < 23 * 3; i++) A[i] *= 1 - d * 0.7; A[BN.PELV * 3] = lerp(A[BN.PELV * 3], -1.42, d); A[BN.UAR * 3 + 2] -= d * 0.9; A[BN.UAL * 3 + 2] += d * 0.7; A[BN.HEAD * 3 + 1] = d * 0.7; A[BN.THR * 3] = lerp(A[BN.THR * 3], -0.35, d); }
     // ------------------------------------------------ blend towards the folded chassis pose
     const vm = VM[this.shell] ?? VM.sport, g = body, b1 = bell(f); if (g > 0) { for (let i = 0; i < 23 * 3; i++) A[i] *= 1 - g; A[BN.PELV * 3] += g * Math.PI / 2; A[BN.CHEST * 3 + 1] += b1 * 0.5; A[BN.UAR * 3 + 2] -= b1 * 1.1; A[BN.UAL * 3 + 2] += b1 * 1.1; A[BN.FAR * 3] -= b1 * 1.3; A[BN.FAL * 3] -= b1 * 1.3; A[BN.THR * 3] -= b1 * 0.7; A[BN.THL * 3] -= b1 * 0.7; A[BN.SHR * 3] += b1 * 1.3; A[BN.SHL * 3] += b1 * 1.3; }

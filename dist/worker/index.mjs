@@ -498,7 +498,7 @@ function cleanBuild(b, ownsPart, weapon, mountOf) {
 }
 
 // shared/data/npcs.ts
-var D = (id, en, ar, role, skill, hp, dmg, w, parts, xp, cr, al, scale = 1, boss = false) => ({ id, n: [en, ar], parts, w, hp, dmg, skill, role, scale, xp, cr, al, boss });
+var D = (id, en, ar, role, skill, hp, dmg, w, parts, xp, cr, al, scale = 1, boss2 = false) => ({ id, n: [en, ar], parts, w, hp, dmg, skill, role, scale, xp, cr, al, boss: boss2 });
 var NPCS = Object.fromEntries([
   D("scrapper", "Scrapper", "\u062E\u0631\u062F\u062C\u064A", "rush", 0, 0.42, 0.5, ["m_blade", null, null, null], { head: "hd_viper", optics: "op_mono", legs: "lg_light", back: "bk_none", plating: "pl_bare", shieldgen: "sg_none", frame: "fr_bike" }, 25, 30, 4),
   D("raider", "Raider", "\u0645\u063A\u064A\u0631", "ranged", 1, 0.5, 0.45, ["w_erifle", null, null, null], { head: "hd_falcon", optics: "op_mono", plating: "pl_light", shieldgen: "sg_none", frame: "fr_offroad" }, 35, 40, 5),
@@ -1087,7 +1087,7 @@ function generate(seed) {
 
 // shared/move.ts
 var TICK = 1 / 30;
-var B = { F: 1, Bk: 2, L: 4, R: 8, jump: 16, sprint: 32, fireR: 64, aim: 128, fireL: 256, fireS: 512, melee: 1024, heavy: 2048, block: 4096, morph: 8192, reload: 16384, ability: 32768, use: 65536, dodge: 131072, down: 262144, repair: 524288, revive: 65536 };
+var B = { F: 1, Bk: 2, L: 4, R: 8, jump: 16, sprint: 32, fireR: 64, aim: 128, fireL: 256, fireS: 512, melee: 1024, heavy: 2048, block: 4096, morph: 8192, reload: 16384, ability: 32768, use: 65536, dodge: 131072, down: 262144, repair: 524288, super: 1048576, revive: 65536 };
 var newBody = (x = 0, y = 0, z = 0, yaw = 0) => ({ x, y, z, vx: 0, vy: 0, vz: 0, yaw, tf: 0, veh: 0, energy: 100, ground: 1, dodge: 0, dodgeCd: 0, air: 0, slow: 1, jets: 1, root: 0, free: 0, enk: 0, mh: 0 });
 var RADIUS = 1.9;
 var H_ROBOT = 8.2;
@@ -1347,6 +1347,7 @@ function encodeSnap(t, self, ents) {
     d.setUint8(o, u8(self.cd));
     d.setUint8(o + 1, u8(self.act));
     d.setUint8(o + 2, u8(self.stag));
+    d.setUint8(o + 3, Math.floor(Math.min(1, self.sup) * 255));
     o += 4;
   }
   d.setUint8(o, ents.length);
@@ -1726,6 +1727,11 @@ var Unit = class {
   blocking = false;
   stag = 0;
   stagT = 0;
+  sup = 0.5;
+  supAt = -99;
+  stone = 0;
+  frz;
+  emoT = 0;
   cd = 0;
   act = 0;
   morphCd = 0;
@@ -1844,6 +1850,734 @@ var Unit = class {
     out2[4] = h[a + 5];
   }
 };
+
+// shared/data/supers.ts
+var S = (e, en, ar, den, dar, aura, c1, c2, dur = 0) => ({ e, n: [en, ar], d: [den, dar], aura, c1, c2, dur });
+var SUPERS = {
+  tariq: S("\u{1F32A}\uFE0F", "Sandstorm", "\u0639\u0627\u0635\u0641\u0629 \u0627\u0644\u0631\u0645\u0644", "A walking storm that drags enemies in", "\u0639\u0627\u0635\u0641\u0629 \u062A\u0645\u0634\u064A \u0648\u062A\u0633\u062D\u0628 \u0627\u0644\u0623\u0639\u062F\u0627\u0621", "dust", [1, 0.72, 0.35], [0.6, 0.42, 0.2]),
+  barq: S("\u26A1", "Sky Lightning", "\u0635\u0648\u0627\u0639\u0642 \u0627\u0644\u0633\u0645\u0627\u0621", "Lightning strikes eight enemies in a row", "\u0635\u0648\u0627\u0639\u0642 \u062A\u0636\u0631\u0628 \u062B\u0645\u0627\u0646\u064A\u0629 \u0623\u0639\u062F\u0627\u0621 \u0628\u0627\u0644\u062A\u062A\u0627\u0628\u0639", "spark", [0.4, 0.85, 1.3], [1.3, 1.1, 0.4]),
+  dira: S("\u{1F6E1}\uFE0F", "Great Wall", "\u0627\u0644\u0633\u0648\u0631 \u0627\u0644\u0639\u0638\u064A\u0645", "A wall of light shoves enemies and shields friends", "\u0633\u0648\u0631 \u0645\u0646 \u0646\u0648\u0631 \u064A\u062F\u0641\u0639 \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u0648\u064A\u062D\u0645\u064A \u0623\u0635\u062D\u0627\u0628\u0643", "rune", [0.35, 0.75, 1.3], [0.9, 1, 1.1]),
+  layth: S("\u{1F981}", "King\u2019s Roar", "\u0632\u0626\u064A\u0631 \u0627\u0644\u0645\u0644\u0643", "Everyone in front freezes in fear", "\u064A\u062A\u062C\u0645\u062F \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u0645\u0646 \u0627\u0644\u062E\u0648\u0641", "dust", [1.2, 0.75, 0.2], [1, 0.4, 0.1], 7),
+  shifa: S("\u{1F49A}", "Healing Rain", "\u0645\u0637\u0631 \u0627\u0644\u0634\u0641\u0627\u0621", "Heals and wakes every friend around", "\u064A\u0639\u0627\u0644\u062C \u0643\u0644 \u0623\u0635\u062D\u0627\u0628\u0643 \u0648\u064A\u0646\u0639\u0634\u0647\u0645", "bubble", [0.35, 1.2, 0.7], [0.9, 1.1, 1]),
+  saqqar: S("\u{1F985}", "Falcon Flight", "\u0633\u0631\u0628 \u0627\u0644\u0635\u0642\u0648\u0631", "Ten light falcons hunt your enemies", "\u0639\u0634\u0631\u0629 \u0635\u0642\u0648\u0631 \u0645\u0646 \u0636\u0648\u0621 \u062A\u0637\u0627\u0631\u062F \u0627\u0644\u0623\u0639\u062F\u0627\u0621", "flutter", [1.1, 0.7, 0.3], [0.9, 0.8, 0.6]),
+  jamr: S("\u{1F525}", "Fire Rings", "\u062D\u0644\u0642\u0627\u062A \u0627\u0644\u0646\u0627\u0631", "Three rings of fire spread out", "\u062B\u0644\u0627\u062B \u062D\u0644\u0642\u0627\u062A \u0646\u0627\u0631 \u062A\u062A\u0648\u0633\u0639 \u062D\u0648\u0644\u0643", "rise", [1.4, 0.45, 0.1], [1.3, 0.9, 0.2]),
+  mitraqa: S("\u{1F528}", "Earth Splitter", "\u0634\u0642\u0651 \u0627\u0644\u0623\u0631\u0636", "Rock spikes race along the ground", "\u0635\u062E\u0648\u0631 \u062A\u0646\u0641\u062C\u0631 \u0645\u0646 \u0627\u0644\u0623\u0631\u0636 \u0623\u0645\u0627\u0645\u0643", "dust", [1, 0.6, 0.2], [0.6, 0.55, 0.5]),
+  najma: S("\u2B50", "Star Beam", "\u0634\u0639\u0627\u0639 \u0627\u0644\u0646\u062C\u0645\u0629", "One huge beam goes through everything", "\u0634\u0639\u0627\u0639 \u0636\u062E\u0645 \u064A\u062E\u062A\u0631\u0642 \u0643\u0644 \u0634\u064A\u0621", "orbit", [1.3, 0.5, 1.1], [1.2, 1.1, 0.7]),
+  haddad: S("\u2692\uFE0F", "Falling Anvil", "\u0627\u0644\u0633\u0646\u062F\u0627\u0646 \u0627\u0644\u0633\u0627\u0642\u0637", "A giant hot anvil drops from the sky", "\u0633\u0646\u062F\u0627\u0646 \u0645\u0644\u062A\u0647\u0628 \u0639\u0645\u0644\u0627\u0642 \u064A\u0633\u0642\u0637 \u0645\u0646 \u0627\u0644\u0633\u0645\u0627\u0621", "spark", [1.4, 0.6, 0.2], [0.9, 0.35, 0.1]),
+  dheeb: S("\u{1F43A}", "The Pack", "\u0627\u0644\u0642\u0637\u064A\u0639", "Three wolves fight beside you", "\u062B\u0644\u0627\u062B\u0629 \u0630\u0626\u0627\u0628 \u062A\u0642\u0627\u062A\u0644 \u0645\u0639\u0643", "mist", [0.5, 0.8, 1.2], [0.75, 0.8, 0.9], 14),
+  raad: S("\u{1F941}", "Thunder Drums", "\u0637\u0628\u0648\u0644 \u0627\u0644\u0631\u0639\u062F", "Four beats, each one wider", "\u0623\u0631\u0628\u0639 \u0636\u0631\u0628\u0627\u062A \u0643\u0644 \u0648\u0627\u062D\u062F\u0629 \u0623\u0648\u0633\u0639", "spark", [1.2, 0.95, 0.35], [0.4, 0.6, 1.2]),
+  bawsala: S("\u{1F3F0}", "Instant Fortress", "\u0642\u0644\u0639\u0629 \u0641\u0648\u0631\u064A\u0629", "Three turrets rise around you", "\u062B\u0644\u0627\u062B\u0629 \u0623\u0628\u0631\u0627\u062C \u062A\u0637\u0644\u0639 \u062D\u0648\u0644\u0643", "rune", [1.2, 0.6, 0.2], [0.3, 1, 0.9], 14),
+  aqrab: S("\u{1F982}", "Poison Cloud", "\u0633\u062D\u0627\u0628\u0629 \u0627\u0644\u0633\u0645", "A green cloud that stays and stings", "\u0633\u062D\u0627\u0628\u0629 \u062E\u0636\u0631\u0627\u0621 \u062A\u0628\u0642\u0649 \u0648\u062A\u0644\u0633\u0639", "mist", [0.6, 1.3, 0.2], [0.35, 0.7, 0.15]),
+  jabal: S("\u{1F5FF}", "Mountain Skin", "\u062C\u0633\u0645 \u0627\u0644\u062C\u0628\u0644", "Nothing can hurt you, attackers hurt themselves", "\u0644\u0627 \u0634\u064A\u0621 \u064A\u0624\u0630\u064A\u0643 \u0648\u0645\u0646 \u064A\u0647\u0627\u062C\u0645\u0643 \u064A\u062A\u0623\u0630\u0649", "dust", [0.75, 0.7, 0.55], [1, 0.7, 0.3], 8),
+  ghawwas: S("\u{1F30A}", "Giant Wave", "\u0627\u0644\u0645\u0648\u062C\u0629 \u0627\u0644\u0639\u0645\u0644\u0627\u0642\u0629", "A wall of water sweeps them away", "\u062C\u062F\u0627\u0631 \u0645\u0627\u0621 \u064A\u062C\u0631\u0641 \u0627\u0644\u0623\u0639\u062F\u0627\u0621", "bubble", [0.2, 0.7, 1.2], [0.7, 1, 1.2]),
+  isar: S("\u{1F300}", "Tornado", "\u0627\u0644\u0625\u0639\u0635\u0627\u0631", "Enemies fly up into the air", "\u064A\u0637\u064A\u0631 \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u0641\u064A \u0627\u0644\u0647\u0648\u0627\u0621", "steam", [0.75, 0.9, 1], [1, 0.6, 0.3]),
+  faris: S("\u2694\uFE0F", "Ring of Swords", "\u062D\u0644\u0642\u0629 \u0627\u0644\u0633\u064A\u0648\u0641", "Swords of light circle around you", "\u0633\u064A\u0648\u0641 \u0645\u0646 \u0646\u0648\u0631 \u062A\u062F\u0648\u0631 \u062D\u0648\u0644\u0643", "orbit", [1.3, 1.15, 0.6], [1.1, 1.1, 1.2], 8),
+  namir: S("\u{1F42F}", "Shadow Pounce", "\u0648\u062B\u0628\u0629 \u0627\u0644\u0638\u0644", "Jumps between five enemies", "\u064A\u0642\u0641\u0632 \u0628\u064A\u0646 \u062E\u0645\u0633\u0629 \u0623\u0639\u062F\u0627\u0621", "mist", [1.3, 0.55, 0.12], [0.35, 1.1, 0.5]),
+  khanjar: S("\u{1F5E1}\uFE0F", "Dagger Fan", "\u0645\u0631\u0648\u062D\u0629 \u0627\u0644\u062E\u0646\u0627\u062C\u0631", "Vanish and throw twenty daggers", "\u064A\u062E\u062A\u0641\u064A \u0648\u064A\u0631\u0645\u064A \u0639\u0634\u0631\u064A\u0646 \u062E\u0646\u062C\u0631\u064B\u0627", "mist", [0.25, 1.2, 0.75], [0.1, 0.35, 0.25], 4),
+  shihab: S("\u2604\uFE0F", "Comet Dash", "\u0627\u0646\u0637\u0644\u0627\u0642\u0629 \u0627\u0644\u0645\u0630\u0646\u0651\u0628", "Become a comet and crash into them", "\u062A\u062A\u062D\u0648\u0644 \u0625\u0644\u0649 \u0645\u0630\u0646\u0651\u0628 \u0648\u062A\u0635\u0637\u062F\u0645 \u0628\u0647\u0645", "rise", [0.35, 0.8, 1.4], [1.4, 0.4, 0.2]),
+  sarab: S("\u{1FA9E}", "Mirror Copies", "\u0627\u0644\u0646\u0633\u062E \u0627\u0644\u0648\u0647\u0645\u064A\u0629", "Three copies fool enemies, then burst", "\u062B\u0644\u0627\u062B \u0646\u0633\u062E \u062A\u062E\u062F\u0639 \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u062B\u0645 \u062A\u0646\u0641\u062C\u0631", "flutter", [0.4, 1.2, 1.1], [1.1, 1, 0.8], 7),
+  thalj: S("\u2744\uFE0F", "Ice Age", "\u0627\u0644\u0639\u0635\u0631 \u0627\u0644\u062C\u0644\u064A\u062F\u064A", "Everything around you freezes solid", "\u0643\u0644 \u0645\u0627 \u062D\u0648\u0644\u0643 \u064A\u062A\u062C\u0645\u062F", "fall", [0.6, 0.95, 1.3], [1, 1.1, 1.2]),
+  qatira: S("\u{1F682}", "Ghost Train", "\u0627\u0644\u0642\u0637\u0627\u0631 \u0627\u0644\u0634\u0628\u062D", "A train thunders through", "\u0642\u0637\u0627\u0631 \u064A\u062F\u0647\u0633 \u0643\u0644 \u0645\u0627 \u0623\u0645\u0627\u0645\u0643", "steam", [0.8, 0.8, 0.8], [1.3, 0.55, 0.15]),
+  burkan: S("\u{1F30B}", "Eruption", "\u062B\u0648\u0631\u0627\u0646 \u0627\u0644\u0628\u0631\u0643\u0627\u0646", "Lava bombs rain all around", "\u0642\u0646\u0627\u0628\u0644 \u062D\u0645\u0645 \u062A\u0645\u0637\u0631 \u062D\u0648\u0644\u0643", "rise", [1.4, 0.35, 0.05], [0.4, 0.25, 0.2]),
+  rex: S("\u{1F996}", "Tyrant Stomp", "\u062F\u0647\u0633\u0629 \u0627\u0644\u0637\u0627\u063A\u064A\u0629", "Three stomps that throw everyone, and heal you", "\u062B\u0644\u0627\u062B \u062F\u0647\u0633\u0627\u062A \u062A\u0631\u0645\u064A \u0627\u0644\u062C\u0645\u064A\u0639 \u0648\u062A\u0639\u0627\u0644\u062C\u0643", "dust", [0.65, 1, 0.3], [0.9, 0.7, 0.35]),
+  zalam: S("\u{1F573}\uFE0F", "Black Hole", "\u0627\u0644\u062B\u0642\u0628 \u0627\u0644\u0623\u0633\u0648\u062F", "Swallows them, then explodes", "\u064A\u0628\u062A\u0644\u0639 \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u062B\u0645 \u064A\u0646\u0641\u062C\u0631", "mist", [0.7, 0.25, 1.3], [0.2, 0.05, 0.4]),
+  kawkab: S("\u{1F6F8}", "Abduction", "\u0634\u0639\u0627\u0639 \u0627\u0644\u062E\u0637\u0641", "A saucer lifts enemies and drops them", "\u0635\u062D\u0646 \u0637\u0627\u0626\u0631 \u064A\u0631\u0641\u0639 \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u062B\u0645 \u064A\u0631\u0645\u064A\u0647\u0645", "orbit", [0.45, 1.3, 0.85], [0.7, 0.5, 1.2]),
+  tinneen: S("\u{1F409}", "Dragon Breath", "\u0646\u064E\u0641\u064E\u0633 \u0627\u0644\u062A\u0646\u064A\u0646", "Five seconds of dragon fire wherever you look", "\u0646\u0627\u0631 \u062A\u0646\u064A\u0646 \u062E\u0645\u0633 \u062B\u0648\u0627\u0646\u064D \u062D\u064A\u062B \u062A\u0646\u0638\u0631", "rise", [1.4, 0.65, 0.1], [1.1, 0.12, 0.08], 5),
+  nawah: S("\u2600\uFE0F", "Second Sun", "\u0627\u0644\u0634\u0645\u0633 \u0627\u0644\u062B\u0627\u0646\u064A\u0629", "A sun rises, burns enemies and heals friends", "\u0634\u0645\u0633 \u062A\u0634\u0631\u0642 \u0641\u062A\u062D\u0631\u0642 \u0627\u0644\u0623\u0639\u062F\u0627\u0621 \u0648\u062A\u0639\u0627\u0644\u062C \u0623\u0635\u062D\u0627\u0628\u0643", "orbit", [1.4, 1.1, 0.45], [1.3, 1.25, 1])
+};
+var DUO = 6;
+
+// server/supers.ts
+var r1 = (v) => Math.round(v * 10) / 10;
+var boss = (v) => !!v.brain?.def.boss;
+var root = (v, s) => {
+  if (!boss(v)) v.b.root = Math.max(v.b.root, s);
+};
+var push = (v, dx, dz, k, up = 0) => {
+  const q = boss(v) ? 0.25 : 1 / Math.max(1, v.scale);
+  v.b.vx += dx * k * q;
+  v.b.vz += dz * k * q;
+  if (up) {
+    v.b.vy = Math.max(v.b.vy, up * q);
+    v.b.ground = 0;
+  }
+};
+var healUnit = (u, k) => {
+  for (let i = 0; i < 7; i++) u.hp[i] = Math.min(u.max[i], u.hp[i] + u.max[i] * k);
+};
+function pool(r, u, x, y, z, rad, t, dmg, w, st) {
+  if (r.pools.length > 40) r.pools.shift();
+  r.pools.push({ x, y, z, r: rad, t, own: u.id, dmg, st, w });
+  r.ev(x, z, "po", r1(x), r1(y), r1(z), rad, t, w);
+}
+function stepPools(r, dt) {
+  if (!r.pools.length) return;
+  for (const p of r.pools) {
+    p.t -= dt;
+    if (r.n % 12) continue;
+    const o = r.units.get(p.own);
+    if (!o) {
+      p.t = 0;
+      continue;
+    }
+    for (const v of near(r, o, p.x, p.y, p.z, p.r)) r.damage(v, p.dmg * o.dmgMul, 0.4, Z.legs, o, { w: p.w, st: p.st });
+  }
+  r.pools = r.pools.filter((p) => p.t > 0);
+}
+var near = (r, u, x, y, z, rad) => [...r.units.values()].filter((v) => !v.dead && r.hostile(u, v) && Math.hypot(v.b.x - x, v.b.z - z) < rad + 1.8 * v.scale && Math.abs(v.b.y - y) < 16);
+var LEAP = /* @__PURE__ */ new Set(["jamr", "raad", "jabal", "rex", "faris", "burkan"]);
+function castSuper(r, u, i, leapt = false) {
+  const b = u.b, id = u.look.hero ?? "tariq", d = dirOf(i.yaw, 0), sn = Math.sin(i.yaw), cs = Math.cos(i.yaw), x0 = b.x, y0 = b.y, z0 = b.z, M2 = u.dmgMul;
+  const at = (ms, f) => r.later.push({ at: r.t + ms, f: () => {
+    if (!u.dead && r.units.has(u.id)) f();
+  } }), rep = (n, ms, f, first = 0) => {
+    for (let k = 0; k < n; k++) at(first + k * ms, () => f(k));
+  };
+  const fx = (k, x, y, z, rad = 0, yaw = 0) => r.ev(x, z, "sp", u.id, id, k, r1(x), r1(y), r1(z), r1(rad), Math.round(yaw * 100) / 100);
+  const hit = (v, dmg, o = {}, zone = Z.torso) => r.damage(v, dmg * M2, 0.35, zone, u, { w: "super", ...o }), foes = (x, y, z, rad) => near(r, u, x, y, z, rad), floor = (x, z) => r.col.floor(x, z, y0 + 6, 2);
+  const area = (x, y, z, rad, dmg, o = {}, kb = 0, up = 0) => {
+    for (const v of foes(x, y, z, rad)) {
+      hit(v, dmg, o);
+      const l = Math.hypot(v.b.x - x, v.b.z - z) || 1;
+      if (kb || up) push(v, (v.b.x - x) / l, (v.b.z - z) / l, kb, up);
+    }
+    r.col.propsNear(x, z, rad, (q) => {
+      const p = r.col.w.props[q];
+      if (Math.hypot(p.x - x, p.z - z) < rad && Math.abs(p.y - y) < 12) r.hurtProp(q, dmg, u.id);
+    });
+  };
+  const friends = (rad) => [...r.units.values()].filter((v) => !v.dead && !r.hostile(u, v) && v.kind !== "turret" && dist2(v.b.x, v.b.z, b.x, b.z) < rad);
+  const ally = (def, x, z, life, name, mul) => {
+    const t = r.spawnNpc(def, x, z, { team: u.team, y: r.col.floor(x, z, y0 + 4, 2) });
+    t.kind = "turret";
+    t.owner = u.id;
+    t.name = name;
+    t.bleed = life;
+    t.dmgMul = mul;
+    t.brain = null;
+    return t;
+  };
+  if (!leapt) r.ev(b.x, b.z, "su", u.id, id);
+  u.invuln = Math.max(u.invuln, 0.4);
+  if (u.cloak) u.cloak = false;
+  if (!leapt) {
+    const now = r.sec, pal = [...r.units.values()].find((v) => v !== u && v.kind === "player" && !v.dead && !r.hostile(u, v) && now - v.supAt < DUO && dist2(v.b.x, v.b.z, b.x, b.z) < 45);
+    u.supAt = now;
+    if (pal) {
+      pal.supAt = u.supAt = -99;
+      r.evAll("duo", u.id, pal.id);
+      at(1100, () => {
+        const x = (b.x + pal.b.x) / 2, z = (b.z + pal.b.z) / 2, y = Math.max(b.y, pal.b.y);
+        r.ev(x, z, "sp", u.id, "nawah", "supernova", r1(x), r1(y + 4), r1(z), 48, 0);
+        area(x, y, z, 48, 320, { stag: 100, st: "shock" }, 16, 11);
+        for (const v of [u, pal]) {
+          healUnit(v, 0.6);
+          v.shield = v.s.shield;
+          v.invuln = Math.max(v.invuln, 2);
+        }
+      });
+    }
+  }
+  if (!leapt && LEAP.has(id)) {
+    const T = foes(x0, y0, z0, 70).sort((p, q) => dist2(p.b.x, p.b.z, x0, z0) - dist2(q.b.x, q.b.z, x0, z0))[0];
+    if (T && dist2(T.b.x, T.b.z, x0, z0) > 11) {
+      u.invuln = Math.max(u.invuln, 1);
+      rep(9, 35, () => {
+        const dx = T.b.x - b.x, dz = T.b.z - b.z, l = Math.hypot(dx, dz), st = Math.min(7, l - 8);
+        if (st > 0.5 && !r.col.blocked(b.x + dx / l * st, b.z + dz / l * st, b.y, RADIUS, 8, 1.7)) {
+          b.x += dx / l * st;
+          b.z += dz / l * st;
+          b.y = Math.max(b.y, r.col.floor(b.x, b.z, b.y + 1.5, 2));
+          b.vx = b.vz = 0;
+        }
+      });
+      at(360, () => castSuper(r, u, { ...i, yaw: u.aimYaw }, true));
+      return;
+    }
+  }
+  switch (id) {
+    case "barq": {
+      const T = foes(x0, y0, z0, 90).sort((p, q) => dist2(p.b.x, p.b.z, x0, z0) - dist2(q.b.x, q.b.z, x0, z0));
+      rep(8, 170, (k) => {
+        const L2 = T.filter((v2) => !v2.dead), v = L2[k % Math.max(1, L2.length)], x = v ? v.b.x : b.x + Math.sin(k * 2.4) * 16, z = v ? v.b.z : b.z + Math.cos(k * 2.4) * 16, y = v ? v.b.y : floor(x, z);
+        fx("bolt", x, y, z, 7);
+        area(x, y, z, 6, 95, { st: "shock", stag: 40 });
+      });
+      break;
+    }
+    case "dira":
+      for (const v of friends(40)) {
+        v.dome = Math.max(v.dome, v === u ? 8 : 0);
+        v.shield = Math.max(v.shield, v.s.shield) + 200;
+      }
+      rep(9, 70, (k) => {
+        const q = 5 + k * 5, x = x0 + sn * q, z = z0 + cs * q;
+        fx("wall", x, floor(x, z), z, 10, i.yaw);
+        for (const v of foes(x, y0, z, 11)) {
+          hit(v, 22, { stag: 20 });
+          push(v, sn, cs, 16, 5);
+        }
+      });
+      break;
+    case "layth":
+      fx("roar", x0, y0, z0, 42, i.yaw);
+      u.act = 7;
+      u.dmgMul = M2 * 1.5;
+      r.later.push({ at: r.t + 7e3, f: () => u.dmgMul = M2 });
+      for (const v of foes(x0, y0, z0, 42)) {
+        const a = Math.abs(wrap(Math.atan2(v.b.x - x0, v.b.z - z0) - i.yaw));
+        if (a < 1.25 || dist2(v.b.x, v.b.z, x0, z0) < 14) {
+          hit(v, 60, { stag: 100 });
+          root(v, 3);
+          push(v, sn, cs, 8);
+        }
+      }
+      break;
+    case "shifa":
+      rep(4, 900, (k) => {
+        fx("heal", b.x, b.y, b.z, 38);
+        for (const v of friends(60)) {
+          if (v.downed) {
+            v.downed = false;
+            v.revive = 0;
+            v.invuln = 1.5;
+            v.hp[Z.core] = v.max[Z.core] * 0.5;
+            r.evAll("rv", v.id, u.id);
+          }
+          healUnit(v, k ? 0.2 : 0.45);
+          v.shield = v.s.shield;
+          v.burn = v.chill = v.shock = 0;
+          r.ev(v.b.x, v.b.z, "hl", v.id);
+        }
+        area(b.x, b.y, b.z, 38, 35, {}, 9);
+      });
+      break;
+    case "saqqar":
+      rep(10, 130, (k) => {
+        const T = foes(b.x, b.y, b.z, 170), v = T[k % Math.max(1, T.length)], a = i.yaw + (k % 2 ? 1 : -1) * (0.4 + k * 0.08);
+        r.launch(u, 2, [b.x, b.y + 9, b.z], [Math.sin(a) * 46, 24, Math.cos(a) * 46], { splash: 3.5, fx: "falcon", id: "super", homing: 4 }, 82 * M2, 0.3, 0.1, v?.id ?? 0);
+      });
+      break;
+    case "jamr":
+      rep(3, 550, (k) => {
+        const q = 14 + k * 11;
+        fx("firering", b.x, b.y, b.z, q);
+        area(b.x, b.y, b.z, q, 85, { st: "burn" }, 7);
+      });
+      pool(r, u, x0, y0, z0, 13, 5, 14, "w_flame", "burn");
+      break;
+    case "mitraqa":
+      rep(11, 75, (k) => {
+        const q = 6 + k * 5.4, x = x0 + sn * q + (k % 2 ? cs : -cs) * 1.5, z = z0 + cs * q - (k % 2 ? sn : -sn) * 1.5;
+        fx("spike", x, floor(x, z), z, 5 + k * 0.25, i.yaw);
+        area(x, floor(x, z), z, 6.5, 80, { stag: 60 }, 4, 13);
+      });
+      break;
+    case "najma": {
+      fx("charge", x0, y0 + 6, z0, 6);
+      at(650, () => {
+        const y = u.pitch, D2 = dirOf(u.aimYaw, y), o = muzzle(b, u.aimYaw, 0, u.scale, u.rig), g = r.col.ray(o[0], o[1], o[2], D2[0], D2[1], D2[2], 320), L2 = g.t;
+        r.ev(b.x, b.z, "sp", u.id, id, "beam", r1(o[0]), r1(o[1]), r1(o[2]), r1(o[0] + D2[0] * L2), r1(o[1] + D2[1] * L2), r1(o[2] + D2[2] * L2));
+        for (const v of [...r.units.values()]) {
+          if (v.dead || !r.hostile(u, v)) continue;
+          const px = v.b.x - o[0], py = v.b.y + 4 * v.scale - o[1], pz = v.b.z - o[2], q = px * D2[0] + py * D2[1] + pz * D2[2];
+          if (q > 0 && q < L2 + 4 && Math.hypot(px - D2[0] * q, py - D2[1] * q, pz - D2[2] * q) < 5 * v.scale) hit(v, 420, { crit: true, stag: 100 });
+        }
+        r.explode(o[0] + D2[0] * L2, o[1] + D2[1] * L2, o[2] + D2[2] * L2, 9, 90 * M2, u, "rail", "super");
+      });
+      break;
+    }
+    case "haddad": {
+      const p = r.aimAt(u, i, 90), x = p[0], z = p[2], y = r.col.floor(x, z, p[1] + 2, 2);
+      fx("anvil", x, y, z, 15);
+      at(950, () => {
+        fx("anvilhit", x, y, z, 16);
+        area(x, y, z, 16, 260, { st: "burn", stag: 100 }, 14, 11);
+        pool(r, u, x, y, z, 9, 5, 16, "w_mortar", "burn");
+      });
+      break;
+    }
+    case "dheeb":
+      for (let k = 0; k < 3; k++) {
+        const a = i.yaw + (k - 1) * 0.9, x = b.x + Math.sin(a) * 7, z = b.z + Math.cos(a) * 7, t = r.spawnNpc("hound", x, z, { team: u.team, y: r.col.floor(x, z, y0 + 4, 2) });
+        t.kind = "ally";
+        t.owner = u.id;
+        t.team = u.team;
+        t.name = "Wolf";
+        t.dmgMul = 1.1;
+        t.takeMul = 0.5;
+        fx("wolf", x, t.b.y, z, 5);
+        r.pets.push({ id: t.id, own: u.id, until: r.t + 14e3 });
+      }
+      break;
+    case "raad":
+      rep(4, 480, (k) => {
+        const q = 12 + k * 7;
+        fx("drum", b.x, b.y, b.z, q);
+        area(b.x, b.y, b.z, q, 60 + k * 18, { st: "shock", stag: 45 }, 10, k === 3 ? 13 : 4);
+      });
+      break;
+    case "bawsala":
+      for (const v of r.units.values()) if (v.kind === "turret" && v.owner === u.id) {
+        v.dead = true;
+        v.gone = 9;
+      }
+      for (let k = 0; k < 3; k++) {
+        const a = i.yaw + k * 2.094, x = b.x + Math.sin(a) * 9, z = b.z + Math.cos(a) * 9;
+        ally("raider", x, z, 14, "Sentry", 0.8);
+        fx("tower", x, floor(x, z), z, 5);
+      }
+      u.dome = Math.max(u.dome, 5);
+      break;
+    case "aqrab": {
+      const p = r.aimAt(u, i, 80), y = r.col.floor(p[0], p[2], p[1] + 2, 2);
+      fx("poison", p[0], y, p[2], 17);
+      pool(r, u, p[0], y, p[2], 17, 9, 24, "poison", "chill");
+      area(p[0], y, p[2], 17, 60, { st: "chill" });
+      break;
+    }
+    case "jabal":
+      u.act = 8;
+      u.stone = 8;
+      u.shield = u.s.shield + 250;
+      fx("stone", b.x, b.y, b.z, 9);
+      rep(3, 420, (k) => {
+        fx("quake", b.x, b.y, b.z, 14 + k * 8);
+        area(b.x, b.y, b.z, 14 + k * 8, 70, { stag: 60 }, 10, 8);
+      });
+      break;
+    case "ghawwas":
+      rep(13, 85, (k) => {
+        const q = 4 + k * 5, x = x0 + sn * q, z = z0 + cs * q;
+        fx("wave", x, floor(x, z), z, 13, i.yaw);
+        for (const v of foes(x, y0, z, 13)) {
+          hit(v, 30, { st: "chill" });
+          push(v, sn, cs, 17, 7);
+        }
+      });
+      break;
+    case "isar": {
+      const p = r.aimAt(u, i, 60), x = p[0], z = p[2], y = r.col.floor(x, z, p[1] + 2, 2);
+      fx("tornado", x, y, z, 18);
+      rep(16, 260, (k) => {
+        for (const v of foes(x, y + 8, z, 19)) {
+          const dx = x - v.b.x, dz = z - v.b.z, l = Math.hypot(dx, dz) || 1;
+          hit(v, 19);
+          push(v, dx / l * 0.7 - dz / l, dz / l * 0.7 + dx / l, 8, v.b.y < y + 13 ? 11 : 4);
+        }
+        if (k === 15) area(x, y + 8, z, 19, 70, { stag: 60 }, 20, 8);
+      });
+      break;
+    }
+    case "faris":
+      u.act = 8;
+      rep(20, 400, (k) => {
+        fx("swords", b.x, b.y, b.z, 9, k);
+        for (const v of foes(b.x, b.y, b.z, 9.5)) hit(v, 46, { stag: 14, melee: true }, [Z.torso, Z.armL, Z.armR][k % 3]);
+        if (k % 2 === 1) {
+          const T = foes(b.x, b.y, b.z, 70), v = T[(k >> 1) % Math.max(1, T.length)];
+          if (v) {
+            const dx = v.b.x - b.x, dz = v.b.z - b.z, l = Math.hypot(dx, dz) || 1;
+            r.launch(u, 0, [b.x, b.y + 5, b.z], [dx / l * 75, 3, dz / l * 75], { splash: 2.5, fx: "crescent", id: "super", homing: 5 }, 60 * M2, 0.35, 0.1, v.id);
+          }
+        }
+      });
+      break;
+    case "namir": {
+      const T = foes(x0, y0, z0, 70).sort((p, q) => dist2(p.b.x, p.b.z, x0, z0) - dist2(q.b.x, q.b.z, x0, z0));
+      u.invuln = Math.max(u.invuln, 1.6);
+      rep(5, 260, (k) => {
+        const L2 = T.filter((v2) => !v2.dead), v = L2[k % Math.max(1, L2.length)];
+        const px = b.x, pz = b.z;
+        if (v) {
+          const a = v.b.yaw + Math.PI, x = v.b.x + Math.sin(a) * 4, z = v.b.z + Math.cos(a) * 4, y = r.col.floor(x, z, v.b.y + 2, 2);
+          if (!r.col.blocked(x, z, y, RADIUS, 8, 1.7)) {
+            b.x = x;
+            b.z = z;
+            b.y = y;
+            b.vx = b.vz = 0;
+          }
+          r.ev(px, pz, "bk", u.id, r1(px), r1(b.y), r1(pz), r1(b.x), r1(b.z));
+          fx("claw", v.b.x, v.b.y + 4, v.b.z, 6);
+          hit(v, 120, { crit: true, stag: 60 });
+        } else {
+          let n = 0;
+          while (n < 9 && !r.col.blocked(px + sn * (n + 1), pz + cs * (n + 1), b.y, RADIUS, 8, 1.7)) n++;
+          b.x += sn * n;
+          b.z += cs * n;
+          r.ev(px, pz, "bk", u.id, r1(px), r1(b.y), r1(pz), r1(b.x), r1(b.z));
+          fx("claw", b.x + sn * 4, b.y + 4, b.z + cs * 4, 6);
+        }
+      });
+      break;
+    }
+    case "khanjar":
+      rep(2, 260, (w) => {
+        for (let k = 0; k < 10; k++) {
+          const a = i.yaw + (k - 4.5) * 0.075 + w * 0.035, T = r.lockTarget(u, Math.sin(a), 0, Math.cos(a), 90);
+          r.launch(u, 0, [b.x + Math.sin(a) * 2, b.y + 5, b.z + Math.cos(a) * 2], [Math.sin(a) * 120, d[1] * 120 + 1, Math.cos(a) * 120], { splash: 0, fx: "dagger", id: "super", homing: 1.6 }, 52 * M2, 0.5, 0.35, T?.id ?? 0);
+        }
+      });
+      at(560, () => {
+        u.cloak = true;
+        u.act = 4;
+        fx("smoke", b.x, b.y, b.z, 8);
+      });
+      break;
+    case "shihab":
+      u.invuln = Math.max(u.invuln, 1.3);
+      rep(14, 45, (k) => {
+        const st = 5, hitWall = r.col.blocked(b.x + sn * st, b.z + cs * st, b.y, RADIUS, 8, 1.7);
+        if (!hitWall) {
+          b.x += sn * st;
+          b.z += cs * st;
+          b.y = Math.max(b.y, r.col.floor(b.x, b.z, b.y + 1.5, 2));
+        }
+        fx("comet", b.x, b.y + 3, b.z, 6, i.yaw);
+        for (const v of foes(b.x, b.y, b.z, 7)) {
+          hit(v, 40, { st: "burn" });
+          push(v, sn, cs, 9, 6);
+        }
+        if (k === 13) {
+          r.explode(b.x + sn * 4, b.y + 2, b.z + cs * 4, 15, 190 * M2, u, "fire", "super");
+          fx("cometend", b.x, b.y, b.z, 16);
+        }
+      });
+      break;
+    case "sarab":
+      for (let k = 0; k < 3; k++) {
+        const a = i.yaw + (k - 1) * 1.1, x = b.x + Math.sin(a) * 8, z = b.z + Math.cos(a) * 8, t = ally("raider", x, z, 7, u.name, 0.5);
+        t.look = { ...u.look, name: u.look.name };
+        t.max = t.max.map((v) => v * 2);
+        t.hp = [...t.max];
+        t.b.yaw = i.yaw;
+        fx("mirror", x, t.b.y, z, 5);
+        r.later.push({ at: r.t + 6700, f: () => {
+          if (!t.dead) {
+            fx("mirrorpop", t.b.x, t.b.y, t.b.z, 11);
+            if (r.units.has(u.id)) area(t.b.x, t.b.y, t.b.z, 11, 95, { stag: 60 }, 9);
+          }
+        } });
+      }
+      u.cloak = true;
+      u.act = 3.5;
+      break;
+    case "thalj":
+      fx("ice", x0, y0, z0, 40);
+      for (const v of foes(x0, y0, z0, 40)) {
+        hit(v, 90, { st: "chill" }, Z.legs);
+        root(v, 4);
+        v.b.vx = v.b.vz = 0;
+        fx("iceblock", v.b.x, v.b.y, v.b.z, 4 * v.scale);
+      }
+      at(3900, () => {
+        for (const v of foes(x0, y0, z0, 44)) if (v.b.root > 0) {
+          hit(v, 110);
+          fx("shatter", v.b.x, v.b.y + 3, v.b.z, 6);
+        }
+      });
+      break;
+    case "qatira": {
+      fx("train", x0 - sn * 20 + cs * 0, floor(x0, z0), z0 - cs * 20, 100, i.yaw);
+      rep(16, 75, (k) => {
+        const q = -4 + k * 6.5, x = x0 + sn * q, z = z0 + cs * q;
+        for (const v of foes(x, y0, z, 6.5)) {
+          hit(v, 85, { stag: 80, ram: true });
+          push(v, sn * 0.6 + cs * (k % 2 ? 0.8 : -0.8), cs * 0.6 - sn * (k % 2 ? 0.8 : -0.8), 22, 12);
+        }
+        r.col.propsNear(x, z, 5, (g) => {
+          const p = r.col.w.props[g];
+          if (Math.hypot(p.x - x, p.z - z) < 5) r.hurtProp(g, 300, u.id);
+        });
+      }, 250);
+      break;
+    }
+    case "burkan":
+      fx("erupt", x0, y0, z0, 12);
+      area(x0, y0, z0, 12, 70, { st: "burn" }, 12, 8);
+      rep(16, 120, (k) => {
+        const T = foes(b.x, b.y, b.z, 60), v = T.length && k % 2 ? T[k % T.length] : null, a = k * 2.4, q = 14 + k * 7 % 26, x = v ? v.b.x : x0 + Math.cos(a) * q, z = v ? v.b.z : z0 + Math.sin(a) * q, t = 1.5, g = 34;
+        r.launch(u, 2, [x0, y0 + 10, z0], [(x - x0) / t, g * t / 2 - 10 / t, (z - z0) / t], { splash: 7, fx: "fire", id: "super", grav: g, st: "burn" }, 95 * M2, 0.2, 0.05, 0);
+      });
+      break;
+    case "rex":
+      rep(3, 620, (k) => {
+        fx("stomp", b.x, b.y, b.z, 14 + k * 4);
+        area(b.x, b.y, b.z, 14 + k * 4, 100, { stag: 90 }, 13, 11);
+        healUnit(u, 0.18);
+        if (b.ground) {
+          const s = Math.sin(u.aimYaw), c = Math.cos(u.aimYaw);
+          b.vx += s * 14;
+          b.vz += c * 14;
+        }
+      }, 100);
+      break;
+    case "zalam": {
+      const p = r.aimAt(u, i, 80), y = r.col.floor(p[0], p[2], p[1] + 2, 2) + 5;
+      fx("hole", p[0], y, p[2], 30);
+      r.wells.push({ x: p[0], y, z: p[2], t: 5, own: u.id, r: 34 });
+      at(5e3, () => {
+        fx("implode", p[0], y, p[2], 22);
+        area(p[0], y - 4, p[2], 22, 240, { stag: 100 }, 20, 14);
+      });
+      break;
+    }
+    case "kawkab": {
+      const T = foes(x0, y0, z0, 60).slice(0, 6);
+      if (!T.length) fx("ufo", x0 + sn * 20, floor(x0 + sn * 20, z0 + cs * 20), z0 + cs * 20, 8);
+      for (const v of T) {
+        fx("ufo", v.b.x, v.b.y, v.b.z, 7);
+        const y = v.b.y;
+        for (let k = 0; k < 24; k++) at(k * 100, () => {
+          if (v.dead) return;
+          if (!boss(v)) {
+            v.b.vx *= 0.3;
+            v.b.vz *= 0.3;
+            v.b.vy = v.b.y < y + 17 ? 13 : 1;
+            v.b.ground = 0;
+            root(v, 0.2);
+          }
+          if (k % 6 === 0) hit(v, 22);
+        });
+        at(2450, () => {
+          if (v.dead) return;
+          if (!boss(v)) v.b.vy = -46;
+          hit(v, 170, { stag: 100 });
+          fx("drop", v.b.x, y, v.b.z, 9);
+        });
+      }
+      break;
+    }
+    case "tinneen":
+      u.act = 5;
+      rep(40, 125, () => {
+        const D2 = dirOf(u.aimYaw, u.pitch), s = Math.sin(u.aimYaw), c = Math.cos(u.aimYaw);
+        r.ev(b.x, b.z, "sp", u.id, id, "breath", r1(b.x + s * 2), r1(b.y + (b.tf > 0.5 ? 3 : 7.2)), r1(b.z + c * 2), r1(D2[0]), r1(D2[1]), r1(D2[2]));
+        for (const v of foes(b.x, b.y, b.z, 40)) if (Math.abs(wrap(Math.atan2(v.b.x - b.x, v.b.z - b.z) - u.aimYaw)) < 0.5) hit(v, 24, { st: "burn" });
+      });
+      break;
+    case "nawah":
+      fx("sun", x0, y0 + 16, z0, 46);
+      rep(6, 500, () => area(b.x, b.y, b.z, 24, 22, { st: "burn" }));
+      at(3e3, () => {
+        fx("supernova", b.x, b.y + 4, b.z, 46);
+        area(b.x, b.y, b.z, 46, 250, { st: "burn", stag: 100 }, 14, 8);
+        for (const v of friends(60)) {
+          healUnit(v, 0.6);
+          v.shield = v.s.shield;
+          r.ev(v.b.x, v.b.z, "hl", v.id);
+        }
+      });
+      break;
+    default: {
+      let x = x0, z = z0, a = i.yaw;
+      rep(26, 220, (k) => {
+        const T = foes(x, y0, z, 50)[0];
+        if (T) a += Math.max(-0.35, Math.min(0.35, wrap(Math.atan2(T.b.x - x, T.b.z - z) - a)));
+        x += Math.sin(a) * 2.6;
+        z += Math.cos(a) * 2.6;
+        fx("sand", x, floor(x, z), z, 14);
+        for (const v of foes(x, y0, z, 16)) {
+          const dx = x - v.b.x, dz = z - v.b.z, l = Math.hypot(dx, dz) || 1;
+          hit(v, 17);
+          push(v, dx / l - dz / l * 0.8, dz / l + dx / l * 0.8, 6, k % 4 === 0 ? 5 : 0);
+        }
+      });
+    }
+  }
+}
+function preHit(u, m, ws, v, clock) {
+  const r = u.w[m];
+  if (ws.id === "w_laser") {
+    if (r.tg === v.id && clock - (r.tt ?? 0) < 0.4) r.ramp = Math.min(1.2, (r.ramp ?? 0) + 0.035);
+    else r.ramp = 0;
+    r.tg = v.id;
+    r.tt = clock;
+    return 0.8 + r.ramp;
+  }
+  if (ws.id === "w_shlaser" && v.hp[Z.core] < v.max[Z.core] * 0.4) return 2;
+  if (ws.id === "w_autocan") {
+    const k = v.reveal > 0 ? 1.25 : 1;
+    v.reveal = Math.max(v.reveal, 3);
+    return k;
+  }
+  return 1;
+}
+function onShot(r, u, m, ws, v, dmg, x, y, z, dx, dz) {
+  const w = u.w[m], n = w.n = (w.n ?? 0) + 1, sp = (k, rad) => r.ev(x, z, "sp", u.id, "", k, r1(x), r1(y), r1(z), rad, 0);
+  switch (ws.id) {
+    case "w_erifle":
+      if (n % 6 === 0) {
+        sp("zap", 4);
+        r.damage(v, 42 * u.dmgMul, 0.4, Z.torso, u, { w: ws.id, st: "shock" });
+      }
+      break;
+    case "w_hmg":
+      if (n % 10 === 0) {
+        r.ev(x, z, "x", 0, r1(x), r1(y), r1(z), 3.5, "shell");
+        r.explode(x, y, z, 4, 34 * u.dmgMul, u, "shell", ws.id);
+      }
+      break;
+    case "w_gatling":
+      v.chill = Math.max(v.chill, 0.5);
+      break;
+    case "w_shotgun":
+      if (dist2(u.b.x, u.b.z, v.b.x, v.b.z) < 20) push(v, dx, dz, 2.4, n % 6 === 0 ? 5 : 0);
+      break;
+    case "w_dual":
+      if (n % 2 === 0) {
+        const q = near(r, u, v.b.x, v.b.y, v.b.z, 28).find((k) => k !== v);
+        if (q) {
+          r.damage(q, dmg * 0.8, 0.1, Z.torso, u, { w: ws.id });
+          r.ev(q.b.x, q.b.z, "s", v.id, 9, r1(q.b.x), r1(q.b.y + 5), r1(q.b.z), 2, "arc");
+        }
+      }
+      break;
+    case "w_burst":
+      u.shield = Math.min(u.s.shield, u.shield + 5);
+      break;
+    case "w_tesla":
+      u.shield = Math.min(u.s.shield, u.shield + 3);
+      u.b.energy = Math.min(u.s.en, u.b.energy + 1.5);
+      break;
+    case "w_cryo":
+      v.frz = (v.frz ?? 0) + 1;
+      if (v.frz >= 16) {
+        v.frz = 0;
+        root(v, 1.6);
+        r.ev(x, z, "sp", u.id, "", "iceblock", r1(v.b.x), r1(v.b.y), r1(v.b.z), 4 * v.scale, 0);
+      }
+      break;
+    case "w_flame":
+      if (n % 14 === 0) pool(r, u, v.b.x, v.b.y, v.b.z, 5, 3, 9, "w_flame", "burn");
+      break;
+  }
+}
+function onBoom(r, p, x, y, z, u, v) {
+  if (!u) return;
+  const fl = () => r.col.floor(x, z, y + 1, 1);
+  switch (p.w) {
+    case "w_plasma":
+      pool(r, u, x, fl(), z, 5, 3, 11, "w_plasma");
+      break;
+    case "w_mortar":
+      pool(r, u, x, fl(), z, 8, 5, 14, "w_mortar", "burn");
+      break;
+    case "w_shcannon":
+      for (const q of near(r, u, x, y, z, 7)) push(q, 0, 0, 0, 15);
+      break;
+    case "w_lance":
+      if (v) {
+        root(v, 1.1);
+        r.ev(x, z, "sp", u.id, "", "pin", r1(x), r1(y), r1(z), 4, 0);
+      }
+      break;
+    case "w_quad":
+      for (const q of near(r, u, x, y, z, 6)) {
+        q.burn = 4;
+        q.burnBy = u.id;
+      }
+      break;
+    case "w_rocket":
+      if (!p.bn) for (let k = 0; k < 4; k++) {
+        const a = k * 1.571 + 0.4;
+        r.launch(u, p.m, [x - p.vx * 0.02, y + 1.6, z - p.vz * 0.02], [Math.cos(a) * 13, 14, Math.sin(a) * 13], { splash: 4.5, fx: "shell", id: "w_rocket", grav: 30 }, p.dmg * 0.28, 0.1, 0, 0);
+        r.projs.at(-1).bn = 1;
+      }
+      break;
+    case "w_sonic":
+      if (v) {
+        const l = Math.hypot(p.vx, p.vz) || 1;
+        push(v, p.vx / l, p.vz / l, 24, 8);
+      }
+      break;
+    case "w_radiant":
+      if (v) {
+        healUnit(u, 0.035);
+        r.ev(u.b.x, u.b.z, "sp", u.id, "", "glow", r1(u.b.x), r1(u.b.y), r1(u.b.z), 4, 0);
+      }
+      break;
+    case "w_disc":
+      if (v && (p.bn ?? 0) < 2) {
+        const q = near(r, u, v.b.x, v.b.y, v.b.z, 45).find((k) => k !== v);
+        if (q) {
+          const dx = q.b.x - v.b.x, dz = q.b.z - v.b.z, l = Math.hypot(dx, dz) || 1;
+          r.launch(u, p.m, [v.b.x + dx / l * 4, y, v.b.z + dz / l * 4], [dx / l * 80, 0, dz / l * 80], { splash: 0.6, fx: "disc", id: "w_disc", homing: 6 }, p.dmg * 0.9, p.pen, p.crit, q.id);
+          r.projs.at(-1).bn = (p.bn ?? 0) + 1;
+        }
+      }
+      break;
+    case "w_crossbow":
+      r.later.push({ at: r.t + 450, f: () => {
+        const X = v && !v.dead ? v.b.x : x, Zz = v && !v.dead ? v.b.z : z, Y = v && !v.dead ? v.b.y : fl();
+        r.ev(X, Zz, "sp", u.id, "", "bolt", r1(X), r1(Y), r1(Zz), 6, 0);
+        for (const q of near(r, u, X, Y, Zz, 6)) r.damage(q, 58 * u.dmgMul, 0.4, Z.torso, u, { w: "w_crossbow", st: "shock" });
+      } });
+      break;
+  }
+}
+function onSwing(r, u, k, w) {
+  if (!w || u.b.tf === 1) return;
+  const s = Math.sin(u.b.yaw), c = Math.cos(u.b.yaw), b = u.b, big = k === 3 || k === 4 || k === 6;
+  if (big && ["m_sword", "m_flamesword", "m_radiant"].includes(w.id)) {
+    const f = w.id === "m_sword" ? "crescent" : w.id === "m_radiant" ? "suncrescent" : "firecrescent";
+    r.launch(u, 0, [b.x + s * 3, b.y + 4.5, b.z + c * 3], [s * 62, 0, c * 62], { splash: f === "crescent" ? 2.5 : 4.5, fx: f, id: w.id, st: f === "firecrescent" ? "burn" : void 0 }, w.dmg * 0.7 * u.dmgMul, 0.3, 0.05, 0);
+    r.projs.at(-1).life = 0.9;
+  }
+  if (big && w.id === "m_hammer") {
+    const x = b.x + s * 6, z = b.z + c * 6;
+    r.ev(x, z, "sp", u.id, "", "quake", r1(x), r1(b.y), r1(z), 11, 0);
+    for (const v of near(r, u, x, b.y, z, 11)) {
+      r.damage(v, 60 * u.dmgMul, 0.2, Z.legs, u, { w: w.id, stag: 40 });
+      push(v, 0, 0, 0, 9);
+    }
+  }
+  if (w.id === "m_spear") {
+    b.vx += s * 13;
+    b.vz += c * 13;
+  }
+}
+function meleeMul(u, v, w) {
+  if (w?.id === "m_khanjar" && Math.abs(wrap(Math.atan2(v.b.x - u.b.x, v.b.z - u.b.z) - v.b.yaw)) < 1.1) return 3;
+  return 1;
+}
+function onMelee(r, u, v, w, dmg) {
+  if (!w || u.b.tf === 1) return;
+  const dx = v.b.x - u.b.x, dz = v.b.z - u.b.z, l = Math.hypot(dx, dz) || 1;
+  switch (w.id) {
+    case "m_blade":
+      for (let k = 1; k <= 3; k++) r.later.push({ at: r.t + k * 600, f: () => {
+        if (!v.dead && r.units.has(u.id)) r.damage(v, 13 * u.dmgMul, 0.5, Z.torso, u, { w: w.id });
+      } });
+      break;
+    case "m_axe":
+      healUnit(u, 0.05);
+      break;
+    case "m_radiant":
+      healUnit(u, 0.04);
+      break;
+    case "m_saw":
+      v.shield = Math.max(0, v.shield - 45);
+      break;
+    case "m_scythe":
+      push(v, -dx / l, -dz / l, 15, 3);
+      break;
+    case "m_mace":
+      if (Math.random() < 0.45) {
+        root(v, 0.9);
+        r.ev(v.b.x, v.b.z, "sp", u.id, "", "dizzy", r1(v.b.x), r1(v.b.y + 8 * v.scale), r1(v.b.z), 3, 0);
+      }
+      break;
+    case "s_shield":
+      push(v, dx / l, dz / l, 20, 5);
+      break;
+    case "s_tower":
+      push(v, dx / l, dz / l, 11, 3);
+      u.shield = Math.min(u.s.shield, u.shield + 30);
+      break;
+  }
+  void dmg;
+}
 
 // server/ai.ts
 var Brain = class {
@@ -2102,6 +2836,8 @@ var Room = class {
   propUp = /* @__PURE__ */ new Map();
   traf = /* @__PURE__ */ new Map();
   boom = [];
+  pools = [];
+  pets = [];
   evq = [];
   over = false;
   idle = 0;
@@ -2177,12 +2913,12 @@ var Room = class {
     for (const u of [...this.units.values()]) {
       if (u.kind === "player") this.stepPlayer(u);
       else {
-        let near = u.brain?.path != null;
+        let near2 = u.brain?.path != null;
         for (const p of P2) if (dist2(p.b.x, p.b.z, u.b.x, u.b.z) < 340) {
-          near = true;
+          near2 = true;
           break;
         }
-        if (!near) {
+        if (!near2) {
           u.quiet++;
           if (u.quiet > 300 && !u.dead) u.heal();
           continue;
@@ -2222,6 +2958,8 @@ var Room = class {
     u.st.time += dt;
     const edge = (k) => (i.b & k) !== 0 && (u.prev & k) === 0, on = (k) => (i.b & k) !== 0;
     u.cd = Math.max(0, u.cd - dt);
+    u.stone = Math.max(0, u.stone - dt);
+    if (u.kind === "player" && !u.dead) u.sup = Math.min(1, u.sup + dt / (u.ses?.user?.d.easy ? 22 : 36));
     u.invuln = Math.max(0, u.invuln - dt);
     u.reveal = Math.max(0, u.reveal - dt);
     u.comboT = Math.max(0, u.comboT - dt);
@@ -2335,12 +3073,21 @@ var Room = class {
         this.fire(u, 3, i);
       }
     }
+    if (edge(B.super) && u.kind === "player" && u.sup >= 0.999 && !u.downed && b.root <= 0) {
+      u.sup = 0;
+      castSuper(this, u, i);
+      u.ses?.count("supers", 1);
+    }
     if (edge(B.ability) && u.cd <= 0 && !busy) this.ability(u, i);
     if (edge(B.use)) this.mode.use(u);
     if (on(B.use)) this.reviving(u, dt);
     u.prev = i.b;
   }
   // ------------------------------------------------------------------ weapons
+  aimAt(u, i, max) {
+    const p = this.aimPoint(u, i, max, 0);
+    return [p[0], p[1], p[2]];
+  }
   aimPoint(u, i, max, rt) {
     const d = dirOf(i.yaw, i.pitch), p = pivot(u.b, i.yaw, u.scale, u.rig), g = this.col.ray(p[0], p[1], p[2], d[0], d[1], d[2], max);
     const h = this.rayUnits(u, p[0], p[1], p[2], d[0], d[1], d[2], g.t, rt);
@@ -2429,20 +3176,41 @@ var Room = class {
       const g = this.col.ray(o[0], o[1], o[2], ex, ey, ez, ws.range), h = this.rayUnits(u, o[0], o[1], o[2], ex, ey, ez, g.t, rt), t = h ? h.t : g.t, hx = o[0] + ex * t, hy = o[1] + ey * t, hz = o[2] + ez * t;
       if (h) {
         anyHit = true;
-        const fall = 1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1);
+        const pl = u.kind === "player", fall = (1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1)) * (pl ? preHit(u, m, ws, h.u, u.clock) : 1);
+        if (pl) {
+          onShot(this, u, m, ws, h.u, dmg, hx, hy, hz, ex, ez);
+          if (ws.id === "w_sniper" || ws.id === "w_rail") this.pierce(u, h.u, [hx, hy, hz], [ex, ey, ez], ws, dmg * 0.8, pen, g.t - t);
+        }
         this.damage(h.u, dmg * fall, pen, h.zone, u, { crit: Math.random() < crit, w: ws.id, st: ws.st });
         if (ws.arc) {
           const v = [...this.units.values()].find((v2) => v2 !== h.u && !v2.dead && this.hostile(u, v2) && dist2(v2.b.x, v2.b.z, h.u.b.x, h.u.b.z) < 16);
           if (v) {
             this.damage(v, dmg * 0.6, pen, Z.torso, u, { w: ws.id, st: ws.st });
-            this.ev(v.b.x, v.b.z, "s", h.u.id, 9, r1(v.b.x), r1(v.b.y + 5), r1(v.b.z), 2, "arc");
+            this.ev(v.b.x, v.b.z, "s", h.u.id, 9, r12(v.b.x), r12(v.b.y + 5), r12(v.b.z), 2, "arc");
           }
         }
       } else if (g.kind === 3) this.hurtProp(g.id, dmg, u.id);
       else this.hitTraffic(o, [ex, ey, ez], t, dmg, u.id);
-      this.ev(o[0], o[2], "s", u.id, m, r1(hx), r1(hy), r1(hz), h ? 2 : g.kind ? 1 : 0, ws.fx);
+      this.ev(o[0], o[2], "s", u.id, m, r12(hx), r12(hy), r12(hz), h ? 2 : g.kind ? 1 : 0, ws.fx);
     }
     if (anyHit) u.st.hits++;
+  }
+  /** Rail shots carry on through bodies; the railgun also bursts where it finally stops. */
+  pierce(u, first, o, d, ws, dmg, pen, left) {
+    let n = 0;
+    for (const v of this.units.values()) {
+      if (v === first || v.dead || !this.hostile(u, v) || n >= (ws.id === "w_rail" ? 6 : 2)) continue;
+      const t = rayUnit(o[0], o[1], o[2], d[0], d[1], d[2], left, v.b.x, v.b.y, v.b.z, v.b.yaw, v.b.tf, v.scale, 0.3, v.rig);
+      if (t < 0) continue;
+      n++;
+      this.damage(v, dmg, pen, zoneOut.z, u, { w: ws.id });
+    }
+    const e = [o[0] + d[0] * left, o[1] + d[1] * left, o[2] + d[2] * left];
+    this.ev(o[0], o[2], "sp", u.id, "", "thru", r12(o[0]), r12(o[1]), r12(o[2]), r12(e[0]), r12(e[1]), r12(e[2]));
+    if (ws.id === "w_rail") {
+      this.ev(e[0], e[2], "x", 0, r12(e[0]), r12(e[1]), r12(e[2]), 6, "rail");
+      this.explode(e[0], e[1], e[2], 6, dmg * 0.4, u, "rail", ws.id);
+    }
   }
   lockTarget(u, dx, dy, dz, range) {
     let best = null, bs = 0.9;
@@ -2461,7 +3229,7 @@ var Room = class {
   launch(u, m, o, v, ws, dmg, pen, crit, tgt) {
     const p = { id: this.pid = this.pid % 6e4 + 1, own: u.id, team: u.team, m, x: o[0], y: o[1], z: o[2], vx: v[0], vy: v[1], vz: v[2], life: 7, dmg, splash: ws.splash, pen, crit, home: tgt ? ws.homing ?? 2.4 : 0, tgt, fx: ws.fx, grav: ws.grav ?? 0, w: ws.id, rt: 0, st: ws.st };
     this.projs.push(p);
-    this.ev(o[0], o[2], "p", p.id, u.id, m, r1(p.x), r1(p.y), r1(p.z), r1(p.vx), r1(p.vy), r1(p.vz), p.fx, p.grav, tgt, p.home);
+    this.ev(o[0], o[2], "p", p.id, u.id, m, r12(p.x), r12(p.y), r12(p.z), r12(p.vx), r12(p.vy), r12(p.vz), p.fx, p.grav, tgt, p.home);
   }
   stepProjectiles() {
     const dt = TICK, keep = [];
@@ -2478,6 +3246,21 @@ var Room = class {
       }
       p.vy -= p.grav * dt;
       const l = Math.hypot(p.vx, p.vy, p.vz) || 1, d = l * dt, ex = p.vx / l, ey = p.vy / l, ez = p.vz / l, g = this.col.ray(p.x, p.y, p.z, ex, ey, ez, d), h = this.rayUnits(own, p.x, p.y, p.z, ex, ey, ez, g.t, 0, 0.5);
+      if (g.kind === 1 && !h && p.w === "w_grenade" && own && (p.bn ?? 0) < 2) {
+        const x = p.x + ex * Math.max(0, g.t - 0.3), y = p.y + ey * Math.max(0, g.t - 0.3), z = p.z + ez * Math.max(0, g.t - 0.3), q = p.vx * g.nx + p.vy * g.ny + p.vz * g.nz;
+        this.ev(x, z, "x", p.id, r12(x), r12(y), r12(z), 0, "shell");
+        p.id = this.pid = this.pid % 6e4 + 1;
+        p.bn = (p.bn ?? 0) + 1;
+        p.vx = (p.vx - 2 * q * g.nx) * 0.72;
+        p.vy = (p.vy - 2 * q * g.ny) * 0.62;
+        p.vz = (p.vz - 2 * q * g.nz) * 0.72;
+        p.x = x;
+        p.y = y;
+        p.z = z;
+        this.ev(x, z, "p", p.id, own.id, -1, r12(x), r12(y), r12(z), r12(p.vx), r12(p.vy), r12(p.vz), p.fx, p.grav, 0, 0);
+        keep.push(p);
+        continue;
+      }
       if (h || g.kind || (p.life -= dt) <= 0) {
         const t = h ? h.t : g.t, x = p.x + ex * t, y = p.y + ey * t, z = p.z + ez * t;
         const cr = Math.random() < p.crit;
@@ -2487,8 +3270,9 @@ var Room = class {
         }
         if (g.kind === 3 && !h) this.hurtProp(g.id, p.dmg, p.own);
         if (p.splash > 0.5) this.explode(x, y, z, p.splash, p.dmg * (p.splash > 2 ? 0.55 : 0.2), own, p.fx, p.w, h?.u);
+        if (own?.kind === "player") onBoom(this, p, x, y, z, own, h?.u ?? null);
         if (p.fx === "void") this.wells.push({ x, y, z, t: 1.6, own: p.own, r: 24 });
-        this.ev(x, z, "x", p.id, r1(x), r1(y), r1(z), p.splash, p.fx);
+        this.ev(x, z, "x", p.id, r12(x), r12(y), r12(z), p.splash, p.fx);
         continue;
       }
       p.x += p.vx * dt;
@@ -2539,7 +3323,7 @@ var Room = class {
   wreck(i, own) {
     trafficPos(i, worldTime(this.t), car);
     this.traf.set(i, this.t + 6e4);
-    this.evAll("tc", i, this.t + 6e4, r1(car.x), r1(car.y), r1(car.z));
+    this.evAll("tc", i, this.t + 6e4, r12(car.x), r12(car.y), r12(car.z));
     this.boom.push({ at: this.t + 90, x: car.x, y: car.y + 1, z: car.z, r: 7, d: 45, own });
   }
   hitTraffic(o, d, t, dmg, own) {
@@ -2600,6 +3384,8 @@ var Room = class {
   meleeHit(u, k) {
     const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === "rage" ? 1.6 : 1), reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k];
     let hit = false;
+    const pl = u.kind === "player";
+    if (pl) onSwing(this, u, k, w);
     for (const v of [...this.units.values()]) {
       if (v.dead || !this.hostile(u, v) || !this.inReach(u, v, reach)) continue;
       hit = true;
@@ -2607,7 +3393,8 @@ var Room = class {
       const l = Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) || 1, kb = k === 4 || k === 6 ? 17 : k === 3 ? 11 : 4;
       v.b.vx += (v.b.x - u.b.x) / l * kb / v.scale;
       v.b.vz += (v.b.z - u.b.z) / l * kb / v.scale;
-      this.damage(v, base * mul, w?.pen ?? 0.05, zone, u, { melee: true, crit: Math.random() < (w?.crit ?? 0.03) + u.s.crit, w: w?.id ?? "fist", st: w?.st, stag: (bite ? 20 : w?.stagger ?? 14) * (k === 4 ? 2.2 : k === 3 || k === 6 ? 1.5 : 1), pierce: k === 4 || k === 5 });
+      if (pl) onMelee(this, u, v, w, base);
+      this.damage(v, base * mul * (pl ? meleeMul(u, v, w) : 1), w?.pen ?? 0.05, zone, u, { melee: true, crit: Math.random() < (w?.crit ?? 0.03) + u.s.crit, w: w?.id ?? "fist", st: w?.st, stag: (bite ? 20 : w?.stagger ?? 14) * (k === 4 ? 2.2 : k === 3 || k === 6 ? 1.5 : 1), pierce: k === 4 || k === 5 });
       if (w?.splash) this.explode(v.b.x, v.b.y + 1, v.b.z, w.splash + 3, base * 0.25, u, "shock", w.id, v);
     }
     if (hit && bite) this.ev(u.b.x, u.b.z, "bt", u.id);
@@ -2696,7 +3483,7 @@ var Room = class {
       this.later.push({ at: this.t + 520, f: () => {
         if (u.dead) return;
         this.ev(b.x, b.z, "nv", u.id, "slam", 18);
-        this.ev(b.x, b.z, "x", 0, r1(b.x), r1(b.y + 0.5), r1(b.z), 9, "shock");
+        this.ev(b.x, b.z, "x", 0, r12(b.x), r12(b.y + 0.5), r12(b.z), 9, "shock");
         for (const v of this.foes(u, 18)) {
           this.damage(v, 115 * u.dmgMul * (1 + u.s.str / 120), 0.25, Z.legs, u, { w: "slam", stag: 100 });
           v.b.vy = Math.max(v.b.vy, 10);
@@ -2715,7 +3502,7 @@ var Room = class {
       b.z = z0 + cs * n;
       b.y = Math.max(b.y, this.col.floor(b.x, b.z, b.y, 2));
       u.invuln = Math.max(u.invuln, 0.5);
-      this.ev(x0, z0, "bk", u.id, r1(x0), r1(b.y), r1(z0), r1(b.x), r1(b.z));
+      this.ev(x0, z0, "bk", u.id, r12(x0), r12(b.y), r12(z0), r12(b.x), r12(b.z));
     } else if (a === "drones") {
       for (const v of this.units.values()) if (v.kind === "turret" && v.owner === u.id) {
         v.dead = true;
@@ -2736,7 +3523,7 @@ var Room = class {
       }
     } else if (a === "airstrike") {
       const p = this.aimPoint(u, i, 220, 0);
-      this.ev(p[0], p[2], "as", r1(p[0]), r1(p[1]), r1(p[2]));
+      this.ev(p[0], p[2], "as", r12(p[0]), r12(p[1]), r12(p[2]));
       for (let k = 0; k < 9; k++) {
         const x = p[0] + (Math.random() - 0.5) * 24, z = p[2] + (Math.random() - 0.5) * 24;
         this.launch(u, 2, [x, p[1] + 95 + k * 20, z], [0, -95, 0], { splash: 8, fx: "rocket", id: "airstrike" }, 105 * u.dmgMul, 0.2, 0.05, 0);
@@ -2761,7 +3548,7 @@ var Room = class {
     else if (a === "well") {
       const p = this.aimPoint(u, i, 120, 0);
       this.wells.push({ x: p[0], y: p[1], z: p[2], t: s.abDur, own: u.id, r: 26 });
-      this.ev(p[0], p[2], "gw", r1(p[0]), r1(p[1]), r1(p[2]), s.abDur);
+      this.ev(p[0], p[2], "gw", r12(p[0]), r12(p[1]), r12(p[2]), s.abDur);
     }
   }
   foes(u, r) {
@@ -2810,6 +3597,14 @@ var Room = class {
     }
     if (zone === Z.head) amt *= 1.35;
     amt *= v.takeMul;
+    if (v.stone > 0) {
+      if (src && src !== v && !src.stone) {
+        const q = Math.min(120, amt * 0.5);
+        amt = 0;
+        this.damage(src, q, 0.5, Z.torso, v, { w: "super" });
+      }
+      return;
+    }
     if (v.act > 0 && v.s.ability === "bastion") amt *= 0.45;
     if (src && !o.melee) {
       for (const g of this.units.values()) if (g.dome > 0 && !this.hostile(g, v) && dist2(g.b.x, g.b.z, v.b.x, v.b.z) < 13) {
@@ -2903,13 +3698,14 @@ var Room = class {
       }
       const s = src.owner ? this.units.get(src.owner) ?? src : src;
       s.st.dmg += amt;
+      if (s.kind === "player" && o.w !== "super") s.sup = Math.min(1, s.sup + amt / 2600);
       const w = o.w ?? "?";
       s.st.byW[w] = (s.st.byW[w] ?? 0) + amt;
       v.lastBy.set(s.id, this.sec);
-      this.evTo(s.id, "h", v.id, Math.round(amt), zone, fl | (v.hp[Z.core] <= 0 ? 4 : 0), r1(v.b.x), r1(v.b.y + 5 * v.scale * (v.b.tf > 0.5 ? 0.5 : 1)), r1(v.b.z));
+      this.evTo(s.id, "h", v.id, Math.round(amt), zone, fl | (v.hp[Z.core] <= 0 ? 4 : 0), r12(v.b.x), r12(v.b.y + 5 * v.scale * (v.b.tf > 0.5 ? 0.5 : 1)), r12(v.b.z));
       if (v.brain) v.brain.alert(s.id, amt);
     }
-    if (v.ses) this.evTo(v.id, "d", Math.round(amt), src ? r1(src.b.x) : 0, src ? r1(src.b.z) : 0, zone, src ? 1 : 0);
+    if (v.ses) this.evTo(v.id, "d", Math.round(amt), src ? r12(src.b.x) : 0, src ? r12(src.b.z) : 0, zone, src ? 1 : 0);
     if (v.hp[Z.core] <= 0) {
       if (!v.downed && this.mode.canDown(v)) {
         v.downed = true;
@@ -2986,11 +3782,29 @@ var Room = class {
         for (const v of this.foes(u, 15)) this.damage(v, 24 * u.dmgMul, 0.3, Z.torso, u, { w: "firestorm", st: "burn" });
       }
     }
+    stepPools(this, TICK);
+    if (this.pets.length) {
+      this.pets = this.pets.filter((p) => {
+        const v = this.units.get(p.id), o = this.units.get(p.own);
+        if (!v || v.dead) return false;
+        if (this.t > p.until || !o || o.dead) {
+          v.dead = true;
+          v.gone = 4;
+          this.ev(v.b.x, v.b.z, "sp", p.own, "dheeb", "wolf", r12(v.b.x), r12(v.b.y), r12(v.b.z), 5, 0);
+          return false;
+        }
+        if (v.brain) {
+          v.brain.hx = o.b.x;
+          v.brain.hz = o.b.z;
+        }
+        return true;
+      });
+    }
     if (this.boom.length) {
       const now = this.boom.filter((b) => b.at <= this.t);
       this.boom = this.boom.filter((b) => b.at > this.t);
       for (const b of now) {
-        this.ev(b.x, b.z, "x", 0, r1(b.x), r1(b.y), r1(b.z), b.r, "fuel");
+        this.ev(b.x, b.z, "x", 0, r12(b.x), r12(b.y), r12(b.z), b.r, "fuel");
         this.explode(b.x, b.y, b.z, b.r, b.d, this.units.get(b.own) ?? null, "fuel", "fuel");
       }
     }
@@ -3030,7 +3844,7 @@ var Room = class {
     }
   }
   addPick(k, x, y, z, tier = 0, item) {
-    const p = { id: this.nextId(), k, x: r1(x), y: r1(y), z: r1(z), tier, item, at: this.t };
+    const p = { id: this.nextId(), k, x: r12(x), y: r12(y), z: r12(z), tier, item, at: this.t };
     this.picks.set(p.id, p);
     this.evAll("P+", p);
     return p;
@@ -3070,8 +3884,8 @@ var Room = class {
     const evq = this.evq;
     this.evq = [];
     for (const u of this.units.values()) {
-      const S = u.ses;
-      if (!S || !S.conn) continue;
+      const S2 = u.ses;
+      if (!S2 || !S2.conn) continue;
       const stale = u.starve > 90 && this.n % 30 !== 0;
       const cam = u.dead && u.spec ? this.units.get(u.spec) ?? u : u, cx = cam.b.x, cz = cam.b.z, vis = [];
       for (const v of this.units.values()) {
@@ -3084,20 +3898,20 @@ var Room = class {
       vis.sort((a, b) => a[0] - b[0]);
       vis.length = Math.min(vis.length, 40);
       const fresh = [];
-      for (const [, v] of [[0, u], ...vis]) if (S.known.get(v.id) !== v.look) {
-        S.known.set(v.id, v.look);
+      for (const [, v] of [[0, u], ...vis]) if (S2.known.get(v.id) !== v.look) {
+        S2.known.set(v.id, v.look);
         fresh.push({ id: v.id, k: v.kind, n: v.name, hero: v.look.hero, look: v.look, team: v.team, sc: v.scale, def: v.def, own: v.owner, lv: v.ses?.level() ?? 0, r: v.s.rating });
       }
-      if (fresh.length) S.send({ t: "u", u: fresh });
+      if (fresh.length) S2.send({ t: "u", u: fresh });
       const E = [];
       for (const e of evq) if (e.to ? e.to === u.id : Number.isNaN(e.x) || dist2(e.x, e.z, cx, cz) < 480) E.push(e.e);
-      if (E.length) S.send({ t: "e", e: E });
-      if (!stale) S.conn.send(encodeSnap(this.t, { body: u.b, ack: u.ack, w: u.w.map((w, k) => ({ ammo: w.ammo, heat: w.hot ? 1 : Math.min(0.99, w.heat), rel: w.rel > 0 ? clamp(w.rel / (u.s.weapons[k]?.reload || 1), 0.01, 1) : 0 })), cd: u.cd / u.s.abCd, act: u.act / (u.s.abDur || 1), stag: u.stag / 100 }, [snaps.get(u.id), ...vis.map((v) => snaps.get(v[1].id))]));
+      if (E.length) S2.send({ t: "e", e: E });
+      if (!stale) S2.conn.send(encodeSnap(this.t, { body: u.b, ack: u.ack, w: u.w.map((w, k) => ({ ammo: w.ammo, heat: w.hot ? 1 : Math.min(0.99, w.heat), rel: w.rel > 0 ? clamp(w.rel / (u.s.weapons[k]?.reload || 1), 0.01, 1) : 0 })), cd: u.cd / u.s.abCd, act: u.act / (u.s.abDur || 1), stag: u.stag / 100, sup: u.sup }, [snaps.get(u.id), ...vis.map((v) => snaps.get(v[1].id))]));
     }
   }
 };
 var jam = (w) => Math.max(0, Math.min(0.35, 13 / w.dur - 0.05));
-var r1 = (v) => Math.round(v * 10) / 10;
+var r12 = (v) => Math.round(v * 10) / 10;
 
 // server/modes.ts
 var Mode = class {
@@ -3150,7 +3964,7 @@ var Mode = class {
 };
 var wid = 0;
 function randomWeapon(rar) {
-  const lv = 3 + rar * 3, pool = WEAPON_LIST.filter((w) => w.lvl <= lv), b = pool[Math.floor(Math.random() * pool.length)], mods = {};
+  const lv = 3 + rar * 3, pool2 = WEAPON_LIST.filter((w) => w.lvl <= lv), b = pool2[Math.floor(Math.random() * pool2.length)], mods = {};
   const sl = slotsFor(b).slice().sort(() => Math.random() - 0.5).slice(0, Math.min(rar + 1, RAR_SOCKETS[rar]));
   for (const s of sl) {
     const o = WMODS_BY[s];
@@ -3227,11 +4041,11 @@ var FreeRoam = class extends Mode {
   }
   spawnAround(m, x, z, n, r) {
     const g = this.gid++, k = 1 + (Math.max(1, m.who.size) - 1) * 0.35;
-    const pool = m.def.kind === "boss" ? m.def.npcs.slice(1) : m.def.npcs;
-    if (!pool.length) return;
+    const pool2 = m.def.kind === "boss" ? m.def.npcs.slice(1) : m.def.npcs;
+    if (!pool2.length) return;
     for (let i = 0; i < n; i++) {
       const a = i / n * 6.28 + Math.random(), [px, pz] = this.freeSpot(x + Math.cos(a) * r, z + Math.sin(a) * r);
-      const def = pool[(i + m.wave) % pool.length], u = this.room.spawnNpc(def, px, pz, { lvl: k * (0.75 + m.def.diff * 0.2), leash: 160, group: g });
+      const def = pool2[(i + m.wave) % pool2.length], u = this.room.spawnNpc(def, px, pz, { lvl: k * (0.75 + m.def.diff * 0.2), leash: 160, group: g });
       u.brain.hx = x;
       u.brain.hz = z;
       m.units.push(u.id);
@@ -3382,12 +4196,12 @@ var FreeRoam = class extends Mode {
     }
   }
   pickup(u, p) {
-    const S = u.ses, R2 = this.room;
-    if (!S) return;
+    const S2 = u.ses, R2 = this.room;
+    if (!S2) return;
     if (p.k === "node") {
       const al = [8, 16, 30, 60][p.tier];
-      S.reward({ xp: 10 + p.tier * 8, cr: 12 + p.tier * 14, al, cy: p.tier === 3 ? 1 : 0 }, "node");
-      S.count("nodes", 1);
+      S2.reward({ xp: 10 + p.tier * 8, cr: 12 + p.tier * 14, al, cy: p.tier === 3 ? 1 : 0 }, "node");
+      S2.count("nodes", 1);
       R2.delPick(p, u.id);
       this.back.push({ at: R2.sec + 100 + p.tier * 60, x: p.x, y: p.y, z: p.z, tier: p.tier });
     } else if (p.k === "data") {
@@ -3405,7 +4219,7 @@ var FreeRoam = class extends Mode {
       R2.delPick(p, u.id);
       R2.ev(u.b.x, u.b.z, "hl", u.id);
     } else if (p.k === "alloy") {
-      S.reward({ xp: 0, cr: 0, al: 12 }, "node");
+      S2.reward({ xp: 0, cr: 0, al: 12 }, "node");
       R2.delPick(p, u.id);
     }
   }
@@ -3470,7 +4284,7 @@ var FreeRoam = class extends Mode {
       const alive = m.units.filter((id) => {
         const u = R2.units.get(id);
         return u && !u.dead;
-      }).length, near = P2.filter((u) => m.who.has(u.id) && !u.dead);
+      }).length, near2 = P2.filter((u) => m.who.has(u.id) && !u.dead);
       if (!P2.some((u) => m.who.has(u.id))) {
         this.end(m, false);
         continue;
@@ -3537,7 +4351,7 @@ var FreeRoam = class extends Mode {
         for (const id of m.units) {
           const v = R2.units.get(id);
           if (!v || v.kind !== "ally" || !v.downed) continue;
-          const h = near.find((u) => dist2(u.b.x, u.b.z, v.b.x, v.b.z) < 10);
+          const h = near2.find((u) => dist2(u.b.x, u.b.z, v.b.x, v.b.z) < 10);
           if (!h) {
             v.revive = 0;
             continue;
@@ -3559,7 +4373,7 @@ var FreeRoam = class extends Mode {
           continue;
         }
       } else if (d.kind === "reach") {
-        if (near.some((u) => dist2(u.b.x, u.b.z, d.tx, d.tz) < 14 && u.b.y < -8) && !alive) {
+        if (near2.some((u) => dist2(u.b.x, u.b.z, d.tx, d.tz) < 14 && u.b.y < -8) && !alive) {
           this.end(m, true);
           continue;
         }
@@ -3574,7 +4388,7 @@ var FreeRoam = class extends Mode {
     if (this.evT <= 0 && P2.length) {
       this.evT = 360;
       const c = [[-165, 55], [165, 275], [-275, -275], [275, 55], [55, -165], [-55, 385]][Math.floor(Math.random() * 6)], kind = ["warden", "meteor", "pack"][this.evN++ % 3];
-      let boss = 0;
+      let boss2 = 0;
       if (kind === "meteor") {
         for (let k = 0; k < 9; k++) {
           const a = k * 0.7, [x, z] = this.freeSpot(c[0] + Math.cos(a) * (8 + k * 3), c[1] + Math.sin(a) * (8 + k * 3));
@@ -3589,12 +4403,12 @@ var FreeRoam = class extends Mode {
         L2.forEach((d, k) => {
           const [x, z] = this.freeSpot(c[0] + Math.cos(k) * 10, c[1] + Math.sin(k) * 10), v = R2.spawnNpc(d, x, z, { lvl: k ? 1 : kind === "warden" ? 1.6 + P2.length * 0.3 : 1.2, leash: 90, group: 99 });
           if (!k) {
-            boss = v.id;
+            boss2 = v.id;
             if (kind === "warden") v.scale = 1.3;
           }
         });
       }
-      this.event = { id: kind, x: c[0], z: c[1], until: R2.sec + 240, boss };
+      this.event = { id: kind, x: c[0], z: c[1], until: R2.sec + 240, boss: boss2 };
       R2.evAll("we", kind, c[0], c[1]);
     }
     if (this.event && R2.sec > this.event.until) {
@@ -3891,16 +4705,16 @@ var BattleRoyale = class extends Match {
       u.team = 99;
       return;
     }
-    const S = u.ses;
+    const S2 = u.ses;
     let t = 0;
     if (this.size > 1) {
-      for (const v of this.roster.values()) if (S.party && v.ses?.party === S.party && [...this.roster.values()].filter((q) => q.team === v.team).length < this.size) t = v.team;
+      for (const v of this.roster.values()) if (S2.party && v.ses?.party === S2.party && [...this.roster.values()].filter((q) => q.team === v.team).length < this.size) t = v.team;
     }
     if (!t) {
       const used = new Set([...this.roster.values()].map((v) => v.team));
       t = 10;
       while (used.has(t)) t++;
-      if (this.size > 1 && !S.party) {
+      if (this.size > 1 && !S2.party) {
         for (const v of this.roster.values()) if (!v.ses?.party && [...this.roster.values()].filter((q) => q.team === v.team).length < this.size) {
           t = v.team;
           break;
@@ -3932,7 +4746,7 @@ var BattleRoyale = class extends Match {
   pickup(u, p) {
     const R2 = this.room, b = u.b;
     if (u.downed || !this.roster.has(u.id)) return;
-    const S = u.s;
+    const S2 = u.s;
     if (p.k === "weapon") {
       const w = p.item, base = WEAPON_LIST.find((x) => x.id === w.base), sl = base.mount === "shoulder" ? [2, 3] : base.mount === "arm" ? [0, 1] : [2, 3, 0, 1];
       const m = sl.find((m2) => !u.look.weapons[m2]);
@@ -3956,14 +4770,14 @@ var BattleRoyale = class extends Match {
       if (u.hp.every((h, i) => h >= u.max[i])) return;
       for (let i = 0; i < 7; i++) u.hp[i] = Math.min(u.max[i], u.hp[i] + u.max[i] * (0.25 + p.tier * 0.1));
     } else if (p.k === "shield") {
-      if (u.shield >= S.shield) return;
-      u.shield = S.shield;
+      if (u.shield >= S2.shield) return;
+      u.shield = S2.shield;
     } else if (p.k === "energy") {
-      b.energy = S.en;
+      b.energy = S2.en;
       for (let m = 0; m < 4; m++) {
         u.w[m].heat = 0;
         u.w[m].hot = false;
-        u.w[m].ammo = S.weapons[m]?.mag ?? 0;
+        u.w[m].ammo = S2.weapons[m]?.mag ?? 0;
       }
     } else return;
     R2.delPick(p, u.id);
@@ -4623,6 +5437,22 @@ var Hub = class {
     s.me();
   }
   // ---- rooms, lobbies, matchmaking
+  /** Start playing right next to a friend, wherever they are in the city. */
+  on_join(s, m) {
+    const f = this.on.get(m.id | 0);
+    if (!f || f === s || !f.unit || f.room?.mode.kind !== "roam") return this.err(s, "nojoin");
+    this.leaveLobby(s);
+    if (s.room !== f.room) this.enter(s, f.room);
+    const v = f.unit, M2 = f.room.mode, [x, z] = M2.freeSpot(v.b.x + 7, v.b.z + 5);
+    if (s.unit) f.room.respawn(s.unit, x, z, Math.atan2(v.b.x - x, v.b.z - z), Math.max(f.room.col.floor(x, z, v.b.y + 2, 2), -40));
+    f.send({ t: "note", c: "joined", n: s.user.name });
+  }
+  on_emo(s, m) {
+    const u = s.unit;
+    if (!u || !s.room || u.dead || s.room.sec < u.emoT) return;
+    u.emoT = s.room.sec + 0.7;
+    s.room.ev(u.b.x, u.b.z, "em", u.id, Math.max(0, Math.min(4, m.k | 0)));
+  }
   on_roam(s, m) {
     this.leaveLobby(s);
     this.roam(s, !!m.coop);
@@ -4908,15 +5738,15 @@ var Hub = class {
       rows.forEach((r) => r.dr = r.id === a.id ? d : r.id === b.id ? -d : 0);
     }
     for (const u of P2) {
-      const w = win != null && u.team === win, S = u.ses;
-      S.reward({ xp: 60 + u.st.dmg * 0.05 + u.st.kills * 35 + (w ? 140 : 0), cr: 70 + u.st.dmg * 0.05 + u.st.kills * 40 + (w ? 170 : 0), al: 10 + (w ? 25 : 0) }, "match");
-      S.count("matches", 1);
+      const w = win != null && u.team === win, S2 = u.ses;
+      S2.reward({ xp: 60 + u.st.dmg * 0.05 + u.st.kills * 35 + (w ? 140 : 0), cr: 70 + u.st.dmg * 0.05 + u.st.kills * 40 + (w ? 170 : 0), al: 10 + (w ? 25 : 0) }, "match");
+      S2.count("matches", 1);
       if (w && kind !== "waves") {
-        S.user.wins++;
-        S.count("wins", 1);
+        S2.user.wins++;
+        S2.count("wins", 1);
         if (kind === "br") {
-          S.count("brwins", 1);
-          S.drop(randomWeapon(3));
+          S2.count("brwins", 1);
+          S2.drop(randomWeapon(3));
         }
       }
       const r = rows.find((r2) => r2.id === u.id);
@@ -4925,9 +5755,9 @@ var Hub = class {
         r.cr = u.st.cr;
         r.al = u.st.al;
       }
-      S.user.dirty = true;
-      this.store.save(S.user);
-      S.me();
+      S2.user.dirty = true;
+      this.store.save(S2.user);
+      S2.me();
     }
     this.store.addMatch(kind, { win, rows: rows.map((r) => ({ name: r.name, team: r.team, win: r.win, dmg: r.dmg, taken: r.taken, kills: r.kills, acc: r.acc, time: r.time, dr: r.dr })) }, P2.map((u) => u.ses.user.id));
     const room = P2[0]?.ses?.room, id = room?.id.startsWith("c") && room.id !== "city" && room.id !== "coop" ? room.id.split("-")[0] : "", c = this.cups.get(id);

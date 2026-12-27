@@ -9,7 +9,7 @@ import { WATER_Y } from './world/gen.ts';
 
 export const TICK = 1 / 30;
 /** Button bits */
-export const B = { F: 1, Bk: 2, L: 4, R: 8, jump: 16, sprint: 32, fireR: 64, aim: 128, fireL: 256, fireS: 512, melee: 1024, heavy: 2048, block: 4096, morph: 8192, reload: 16384, ability: 32768, use: 65536, dodge: 131072, down: 262144, repair: 524288, revive: 65536 } as const;
+export const B = { F: 1, Bk: 2, L: 4, R: 8, jump: 16, sprint: 32, fireR: 64, aim: 128, fireL: 256, fireS: 512, melee: 1024, heavy: 2048, block: 4096, morph: 8192, reload: 16384, ability: 32768, use: 65536, dodge: 131072, down: 262144, repair: 524288, super: 1048576, revive: 65536 } as const;
 export interface Input { seq: number; b: number; yaw: number; pitch: number; rt: number }
 
 /** Everything prediction needs. Mirrored in the "self" block of each snapshot. */

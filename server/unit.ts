@@ -3,7 +3,7 @@ import { newBody, type Body, type Input } from '../shared/move.ts';
 import type { Brain } from './ai.ts';
 import type { Session } from './hub.ts';
 export interface Conn { send(d: string | ArrayBuffer): void; close(): void }
-export interface WRun { ammo: number; heat: number; hot: boolean; rel: number; next: number }
+export interface WRun { ammo: number; heat: number; hot: boolean; rel: number; next: number; n?: number; tg?: number; tt?: number; ramp?: number }
 export interface MatchStats { dmg: number; taken: number; shots: number; hits: number; kills: number; deaths: number; parts: number; time: number; byW: Record<string, number>; xp: number; cr: number; al: number; place: number }
 export const newMS = (): MatchStats => ({ dmg: 0, taken: 0, shots: 0, hits: 0, kills: 0, deaths: 0, parts: 0, time: 0, byW: {}, xp: 0, cr: 0, al: 0, place: 0 });
 const HIST = 24;
@@ -14,7 +14,7 @@ export class Unit {
   w: WRun[]; clock = 0; aimYaw = 0; pitch = 0; btn = 0; prev = 0;
   queue: Input[] = []; ack = 0; budget = 6; starve = 0;
   mel: { k: number; t: number; dur: number; at: number; done: boolean; w: number } | null = null; combo = 0; comboT = 0; blockT = -9; blocking = false; stag = 0; stagT = 0;
-  cd = 0; act = 0; morphCd = 0; dead = false; downed = false; bleed = 0; revive = 0; respawn = 0; invuln = 0; safe = false; reveal = 0; cloak = false; repairing = false; jet = false; climb = false;
+  sup = 0.5; supAt = -99; stone = 0; frz?: number; emoT = 0; cd = 0; act = 0; morphCd = 0; dead = false; downed = false; bleed = 0; revive = 0; respawn = 0; invuln = 0; safe = false; reveal = 0; cloak = false; repairing = false; jet = false; climb = false;
   hist = new Float64Array(HIST * 6); hi = 0; st = newMS(); lastBy = new Map<number, number>(); spec = 0; burn = 0; burnBy = 0; chill = 0; shock = 0; off = 0; dome = 0; slot = 0; km = 0; peace = false; swapT = 0; quiet = 0; gone = 0;
   constructor(id: number, kind: Unit['kind'], name: string, look: Look, hpMul = 1) {
     this.id = id; this.kind = kind; this.name = name; this.look = look; this.rig = rigOf(look.size); this.s = computeStats(look); this.max = this.s.hp.map(h => Math.max(1, h * hpMul)); this.hp = [...this.max]; this.shield = this.s.shield; this.b.energy = this.s.en;

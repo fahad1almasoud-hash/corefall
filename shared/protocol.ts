@@ -5,7 +5,7 @@ export const PROTO = 2, SNAP_EVERY = 2;
 export const FL = { ground: 1, jet: 2, boost: 4, block: 8, cloak: 16, dead: 32, down: 64, aim: 128, stag: 256, reveal: 512, climb: 1024, buff: 2048, safe: 4096, repair: 8192, wet: 16384, invuln: 32768, burn: 65536, chill: 131072, shock: 262144, dome: 524288, off: 1048576 } as const;
 export interface EntSnap { id: number; x: number; y: number; z: number; yaw: number; aim: number; pitch: number; tf: number; veh: number; fl: number; hp: number[]; shield: number; an: number; ap: number }
 export interface WState { ammo: number; heat: number; rel: number }
-export interface SelfSnap { body: Body; ack: number; w: WState[]; cd: number; act: number; stag: number }
+export interface SelfSnap { body: Body; ack: number; w: WState[]; cd: number; act: number; stag: number; sup: number }
 export interface Snap { t: number; self: SelfSnap | null; ents: EntSnap[] }
 const BK: (keyof Body)[] = ['x', 'y', 'z', 'vx', 'vy', 'vz', 'yaw', 'tf', 'veh', 'energy', 'ground', 'dodge', 'dodgeCd', 'air', 'slow', 'jets', 'root', 'free', 'enk', 'mh'];
 const u16a = (a: number) => Math.round((((a % TAU) + TAU) % TAU) / TAU * 65535) & 65535, a16 = (v: number) => { const a = v / 65535 * TAU; return a > Math.PI ? a - TAU : a; };
@@ -19,7 +19,7 @@ export function encodeSnap(t: number, self: SelfSnap | null, ents: EntSnap[]): A
   if (self) {
     d.setUint32(o, self.ack); o += 4; for (const k of BK) { d.setFloat32(o, self.body[k]); o += 4; }
     for (let i = 0; i < 4; i++) { const w = self.w[i]; d.setUint16(o, w.ammo); d.setUint8(o + 2, u8(w.heat)); d.setUint8(o + 3, u8(w.rel)); o += 4; }
-    d.setUint8(o, u8(self.cd)); d.setUint8(o + 1, u8(self.act)); d.setUint8(o + 2, u8(self.stag)); o += 4;
+    d.setUint8(o, u8(self.cd)); d.setUint8(o + 1, u8(self.act)); d.setUint8(o + 2, u8(self.stag)); d.setUint8(o + 3, Math.floor(Math.min(1, self.sup) * 255)); o += 4;
   }
   d.setUint8(o, ents.length); o++;
   for (const e of ents) {
@@ -33,7 +33,7 @@ export function decodeSnap(buf: ArrayBuffer): Snap {
   if (has) {
     const body: any = newBody(); const ack = d.getUint32(o); o += 4; for (const k of BK) { body[k] = d.getFloat32(o); o += 4; }
     const w: WState[] = []; for (let i = 0; i < 4; i++) { w.push({ ammo: d.getUint16(o), heat: d.getUint8(o + 2) / 255, rel: d.getUint8(o + 3) / 255 }); o += 4; }
-    self = { body, ack, w, cd: d.getUint8(o) / 255, act: d.getUint8(o + 1) / 255, stag: d.getUint8(o + 2) / 255 }; o += 4;
+    self = { body, ack, w, cd: d.getUint8(o) / 255, act: d.getUint8(o + 1) / 255, stag: d.getUint8(o + 2) / 255, sup: d.getUint8(o + 3) / 255 }; o += 4;
   }
   const n = d.getUint8(o); o++; const ents: EntSnap[] = [];
   for (let k = 0; k < n; k++) {

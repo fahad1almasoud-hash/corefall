@@ -108,6 +108,9 @@ export class Hub {
   on_set(s: Session, m: any) { const d = s.user!.d; if (typeof m.pvp === 'boolean') d.pvp = m.pvp; if (typeof m.easy === 'boolean') d.easy = m.easy; s.user!.dirty = true; if (s.unit && s.room?.mode.kind === 'roam') s.unit.peace = !d.pvp; if (s.unit) s.unit.takeMul = d.easy ? 0.6 : 1; s.me(); }
 
   // ---- rooms, lobbies, matchmaking
+  /** Start playing right next to a friend, wherever they are in the city. */
+  on_join(s: Session, m: any) { const f = this.on.get(m.id | 0); if (!f || f === s || !f.unit || f.room?.mode.kind !== 'roam') return this.err(s, 'nojoin'); this.leaveLobby(s); if (s.room !== f.room) this.enter(s, f.room); const v = f.unit, M = f.room.mode as FreeRoam, [x, z] = M.freeSpot(v.b.x + 7, v.b.z + 5); if (s.unit) f.room.respawn(s.unit, x, z, Math.atan2(v.b.x - x, v.b.z - z), Math.max(f.room.col.floor(x, z, v.b.y + 2, 2), -40)); f.send({ t: 'note', c: 'joined', n: s.user!.name }); }
+  on_emo(s: Session, m: any) { const u = s.unit; if (!u || !s.room || u.dead || s.room.sec < u.emoT) return; u.emoT = s.room.sec + 0.7; s.room.ev(u.b.x, u.b.z, 'em', u.id, Math.max(0, Math.min(4, m.k | 0))); }
   on_roam(s: Session, m: any) { this.leaveLobby(s); this.roam(s, !!m.coop); }
   /** Start or join a mission directly from a list. */
   on_go(s: Session, m: any) { if (s.room?.mode.kind !== 'roam') { this.leaveLobby(s); this.roam(s, !!m.coop); } const M = s.room!.mode as FreeRoam, w = M.go(String(m.id), s.unit!); if (w > 0) s.send({ t: 'err', c: 'cool', n: w }); }
