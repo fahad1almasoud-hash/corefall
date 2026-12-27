@@ -19,6 +19,7 @@ export interface Party { id: number; m: Set<Session> }
 interface Lobby { code: string; host: Session; mode: string; arena: number; size: number; m: Map<Session, number> }
 interface Cup { alive: Session[]; pend: number; round: number; winners: Session[]; arena: number }
 
+declare const VERSION: string;
 export class Session { heard = Date.now();
   user: User | null = null; conn: Conn | null; unit: Unit | null = null; room: Room | null = null; known = new Map<number, Look>(); party: Party | null = null; lobby: Lobby | null = null; wantTeam = 0; tok = 60; tokT = 0; lostAt = 0; tries = 0; queued = ''; invites = new Set<number>(); private dl = 0;
   constructor(public hub: Hub, c: Conn) { this.conn = c; }
@@ -41,7 +42,7 @@ export class Hub {
   ses = new Set<Session>(); on = new Map<number, Session>(); rooms = new Map<string, Room>(); lobbies = new Map<string, Lobby>(); queue: Session[] = []; private pid = 1; private rid = 1; private timer: any = null; private last = 0; private acc = 0; cups = new Map<string, Cup>(); saveT = 0; load = 0;
   constructor(public store: Store, public opt: { code?: string; maxPlayers?: number; /** every part, module, character and weapon is free from the start */ open?: boolean } = {}) {}
 
-  open(c: Conn): Session { const s = new Session(this, c); this.ses.add(s); s.send({ t: 'hi', v: PROTO, code: !!this.opt.code }); return s; }
+  open(c: Conn): Session { const s = new Session(this, c); this.ses.add(s); s.send({ t: 'hi', v: PROTO, b: typeof VERSION === 'undefined' ? '' : VERSION, code: !!this.opt.code }); return s; }
   close(s: Session, c?: Conn) { if (c && s.conn !== c) return; s.conn = null; s.lostAt = Date.now(); if (!s.user || !s.room) this.drop(s); else this.presence(s); }
   private drop(s: Session) { this.ses.delete(s); this.unq(s); this.leaveLobby(s); if (s.unit && s.room) s.room.remove(s.unit); if (s.party) this.leaveParty(s); if (s.user) { this.store.save(s.user); if (this.on.get(s.user.id) === s) this.on.delete(s.user.id); this.presence(s); } }
   private kickLoop() { if (this.timer) return; this.last = Date.now(); this.acc = 0; this.timer = setInterval(() => this.loop(), 1000 / 60); }
@@ -111,6 +112,8 @@ export class Hub {
   /** Start playing right next to a friend, wherever they are in the city. */
   on_join(s: Session, m: any) { const f = this.on.get(m.id | 0); if (!f || f === s || !f.unit || f.room?.mode.kind !== 'roam') return this.err(s, 'nojoin'); this.leaveLobby(s); if (s.room !== f.room) this.enter(s, f.room); const v = f.unit, M = f.room.mode as FreeRoam, [x, z] = M.freeSpot(v.b.x + 7, v.b.z + 5); if (s.unit) f.room.respawn(s.unit, x, z, Math.atan2(v.b.x - x, v.b.z - z), Math.max(f.room.col.floor(x, z, v.b.y + 2, 2), -40)); f.send({ t: 'note', c: 'joined', n: s.user!.name }); }
   on_emo(s: Session, m: any) { const u = s.unit; if (!u || !s.room || u.dead || s.room.sec < u.emoT) return; u.emoT = s.room.sec + 0.7; s.room.ev(u.b.x, u.b.z, 'em', u.id, Math.max(0, Math.min(4, m.k | 0))); }
+  /** Back to the plaza from anywhere: the way out of any corner of the map. */
+  on_home(s: Session) { if (s.unit && s.room?.mode.kind === 'roam') (s.room.mode as FreeRoam).join(s.unit); }
   on_roam(s: Session, m: any) { this.leaveLobby(s); this.roam(s, !!m.coop); }
   /** Start or join a mission directly from a list. */
   on_go(s: Session, m: any) { if (s.room?.mode.kind !== 'roam') { this.leaveLobby(s); this.roam(s, !!m.coop); } const M = s.room!.mode as FreeRoam, w = M.go(String(m.id), s.unit!); if (w > 0) s.send({ t: 'err', c: 'cool', n: w }); }

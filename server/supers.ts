@@ -8,7 +8,7 @@ const push = (v: Unit, dx: number, dz: number, k: number, up = 0) => { const q =
 export const healUnit = (u: Unit, k: number) => { for (let i = 0; i < 7; i++) u.hp[i] = Math.min(u.max[i], u.hp[i] + u.max[i] * k); };
 export function pool(r: Room, u: Unit, x: number, y: number, z: number, rad: number, t: number, dmg: number, w: string, st?: Hit['st']) { if (r.pools.length > 40) r.pools.shift(); r.pools.push({ x, y, z, r: rad, t, own: u.id, dmg, st, w }); r.ev(x, z, 'po', r1(x), r1(y), r1(z), rad, t, w); }
 export function stepPools(r: Room, dt: number) { if (!r.pools.length) return; for (const p of r.pools) { p.t -= dt; if (r.n % 12) continue; const o = r.units.get(p.own); if (!o) { p.t = 0; continue; } for (const v of near(r, o, p.x, p.y, p.z, p.r)) r.damage(v, p.dmg * o.dmgMul, 0.4, Z.legs, o, { w: p.w, st: p.st }); } r.pools = r.pools.filter(p => p.t > 0); }
-const near = (r: Room, u: Unit, x: number, y: number, z: number, rad: number) => [...r.units.values()].filter(v => !v.dead && r.hostile(u, v) && Math.hypot(v.b.x - x, v.b.z - z) < rad + 1.8 * v.scale && Math.abs(v.b.y - y) < 16);
+const near = (r: Room, u: Unit, x: number, y: number, z: number, rad: number) => [...r.units.values()].filter(v => !v.dead && r.hostile(u, v) && r.fair(u, v) && Math.hypot(v.b.x - x, v.b.z - z) < rad + 1.8 * v.scale && Math.abs(v.b.y - y) < 16);
 
 /** Powers that work up close: the robot first leaps to the nearest enemy, so a child never wastes one. */
 const LEAP = new Set(['jamr', 'raad', 'jabal', 'rex', 'faris', 'burkan']);

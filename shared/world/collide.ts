@@ -52,6 +52,10 @@ export class Collider {
     this.propsNear(x, z, r, i => { if (hit) return; const p = this.w.props[i], d = PROP[p.k]; if (d.r < 0.8) return; if (p.y + d.h > lo && p.y < hi && Math.hypot(p.x - x, p.z - z) < r + d.r * 0.8) hit = i + 2; });
     return hit;
   }
+  /** Nearest place around (x, z) where a body of this size fits, or null. Only asked when somebody is inside something. */
+  free(x: number, z: number, y: number, r: number, h: number, step: number): [number, number] | null {
+    for (let d = 0.25; d < 45; d += d < 4 ? 0.25 : 1) for (let k = 0; k < 16; k++) { const a = k * Math.PI / 8, nx = x + Math.sin(a) * d, nz = z + Math.cos(a) * d; if (!this.blocked(nx, nz, y, r, h, step)) return [nx, nz]; } return null;
+  }
   /** Ray against solids, terrain and props. Direction must be normalised. */
   ray(ox: number, oy: number, oz: number, dx: number, dy: number, dz: number, max: number, props = true): RayHit {
     const H: RayHit = { t: max, kind: 0, id: -1, nx: 0, ny: 1, nz: 0 };

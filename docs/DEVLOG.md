@@ -1,6 +1,29 @@
 # Development log — COREFALL
 
-## State: 0.4.0 (27 Dec 2026)
+## State: 0.4.1 (27 Dec 2026) — "the robot does not walk"
+Reported from real phones: fine on an iPhone 14, robot frozen and attack buttons dead on an iPhone 17. Causes found, all reproduced before they were fixed:
+1. **Finger numbers can be negative.** Safari on iPhone numbers touches from a random start, negative about half of the time, for as long as the browser runs. The stick used `-1` for "no finger" and `id >= 0` for "finger down", so the knob moved and the robot did not. It has nothing to do with the phone model. The touch layer (`client/input.ts`) is rewritten: fingers live in a map keyed by id, every number is valid, and `event.touches` is the truth, so a finger lost to a call or a system gesture is released.
+2. **Controls stayed hidden** after menu → leave → play again, menu → chat, and results → play again. `App.sync()` now derives visible controls and "paused" from what is really open, every frame.
+3. **Attacks were silently ignored in the plaza.** Weapons now work there against practice robots; nobody can be hurt in the plaza or from inside it (`Room.fair`). A broken arm punches, a vehicle without guns stands up and strikes, and a button that cannot work says why (`Game.explain`).
+4. **A body inside a wall could never leave it** (14 of 900 random drives): slid down beside a wall, stood up under a low roof. `stepBody` now slides it to the nearest free place. A car nose to a wall backs out by itself. "Back to the plaza" is in the menu.
+5. **One name on two phones** left the first phone with a robot that did not answer. It now shows a clear choice.
+6. Low landscape screens: "Sign in" was squeezed out of the form; in portrait the easy-mode boost button lay on the stick. Icons no longer swallow the end of a touch when they change under the finger.
+* The frame loop and message handlers are guarded; errors are listed under Settings next to the version number. Open pages reload themselves after a server update; file addresses carry the version.
+
+| Check | Command | Result |
+|---|---|---|
+| Scenarios and network | `node dist/tests.mjs` | Node 58 of 58; Cloudflare local runtime (`OPEN_ALL=0`) 57 of 57 |
+| Six players on bad lines | `node dist/net.mjs [url]` | 9 of 9 on the Cloudflare runtime |
+| Every attack button, 30 characters, negative finger numbers | `node tests/touch.mjs all` | 355 of 355 |
+| Random child: taps, menus, rotation, line cuts, then "walk and strike" | `node tests/monkey.mjs <min> <seed> [url]` | two online players at once: 108 of 108 obeyed; with real drawing 12 of 12 |
+| 12 screen sizes, both modes, robot and vehicle | `node tests/sizes.mjs` | every button reachable, none on the stick |
+| One name on two phones, leave and replay, update while open | `node tests/account.mjs <url>` | 12 of 12 on Node and Cloudflare runtime |
+| Two touch phones together | `node tests/duo.mjs <dir>` | 9 of 9 |
+| WebKit engine (WebKitGTK 2.52, Safari's family), online build | WebDriver session | walks, fires, transforms, super, menu, chat, map: no errors |
+
+Not tested: a real iPhone (none available here), and Safari's own touch hardware path.
+
+## 0.4.0 (27 Dec 2026)
 After the first real session on the owner's iPhone (Safari, bars visible, about 280 px of height).
 * **Menus.** Home is one play button and large picture tiles; a blue back button sits at the bottom of every page. Parts, heads and weapons are shown as rendered pictures. Lists have at least 200 px of the 280 available (it was 86).
 * **Super powers.** One per character (30), charged by time and damage: data in `shared/data/supers.ts`, behaviour in `server/supers.ts`, looks in `client/render/superfx.ts`. Close-range powers leap to the nearest enemy first. Two friends firing within 6 s cause a joint blast.

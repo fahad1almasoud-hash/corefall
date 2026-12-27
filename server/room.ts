@@ -83,7 +83,7 @@ export class Room {
     const rep = on(B.repair) && !u.downed && since > 2.5 && b.tf === 0 && sp < 8 && b.energy > 1; u.repairing = rep; if (rep) { b.energy -= 11 * dt; b.enk = 0.3; for (let k = 0; k < 7; k++) if (u.hp[k] < u.max[k] * 0.75) u.hp[k] = Math.min(u.max[k] * 0.75, u.hp[k] + u.max[k] * 0.055 * s.repair * dt); }
     u.stag = Math.max(0, u.stag - 16 * dt); u.stagT = Math.max(0, u.stagT - dt);
     for (let m = 0; m < 4; m++) { const w = u.w[m], ws = s.weapons[m]; if (!ws) continue; w.heat = Math.max(0, w.heat - (6 + s.cool * 0.62) / 70 * dt); if (w.hot && w.heat < 0.3) w.hot = false; if (w.rel > 0 && (w.rel -= dt) <= 0) { w.rel = 0; w.ammo = ws.mag; } }
-    const beast = s.veh.kind === 'beast' && b.tf === 1, busy = b.root > 0 || (b.tf > 0.12 && b.tf < 0.88) || u.downed || rep || u.safe;
+    const beast = s.veh.kind === 'beast' && b.tf === 1, busy = b.root > 0 || (b.tf > 0.12 && b.tf < 0.88) || u.downed || rep;
     // block & parry
     const canBlock = on(B.block) && !busy && b.tf === 0 && !u.mel; if (canBlock && !u.blocking) u.blockT = u.clock; u.blocking = canBlock;
     // melee
@@ -108,6 +108,8 @@ export class Room {
     for (const v of this.units.values()) { if (v === src || v.dead || (src && !this.hostile(src, v))) continue; if (rt && rt < this.t) v.at(rt, pose); else { pose[0] = v.b.x; pose[1] = v.b.y; pose[2] = v.b.z; pose[3] = v.b.yaw; pose[4] = v.b.tf; } const t = rayUnit(x, y, z, dx, dy, dz, bt, pose[0], pose[1], pose[2], pose[3], pose[4], v.scale, pad, v.rig); if (t >= 0 && t < bt) { bt = t; best = v; bz = zoneOut.z; } }
     return best ? { u: best, t: bt, zone: bz } : null;
   }
+  /** May `u` push, freeze or hurt `v`? Nobody in the plaza can, and nobody can from inside it, except the practice robots. */
+  fair(u: Unit, v: Unit) { return v.kind === 'dummy' || !u.safe && !v.safe; }
   hostile(a: Unit, b: Unit): boolean { if (a === b || b.owner === a.id || a.owner === b.id) return false; return this.mode.hostile(a, b); }
   private fire(u: Unit, m: number, i: Input) {
     const ws = u.s.weapons[m], r = u.w[m]; if (!ws || ws.kind === 'melee') { return; } if (ws.kind === 'shield') return;
@@ -122,7 +124,7 @@ export class Room {
       const jx = (Math.random() - 0.5 + Math.random() - 0.5) * spread, jy = (Math.random() - 0.5 + Math.random() - 0.5) * spread; let ex = dx + dz * jx, ey = dy + jy, ez = dz - dx * jx; const q = Math.hypot(ex, ey, ez); ex /= q; ey /= q; ez /= q;
       if (ws.kind === 'proj') { const tgt = ws.homing ? this.lockTarget(u, ex, ey, ez, ws.range)?.id ?? 0 : 0; this.launch(u, m, o, [ex * ws.vel, ey * ws.vel + (ws.grav ? ws.grav * l / ws.vel * 0.5 : 0), ez * ws.vel], ws, dmg, pen, crit, tgt); continue; }
       const g = this.col.ray(o[0], o[1], o[2], ex, ey, ez, ws.range), h = this.rayUnits(u, o[0], o[1], o[2], ex, ey, ez, g.t, rt), t = h ? h.t : g.t, hx = o[0] + ex * t, hy = o[1] + ey * t, hz = o[2] + ez * t;
-      if (h) { anyHit = true; const pl = u.kind === 'player', fall = (1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1)) * (pl ? preHit(u, m, ws, h.u, u.clock) : 1); if (pl) { onShot(this, u, m, ws, h.u, dmg, hx, hy, hz, ex, ez); if (ws.id === 'w_sniper' || ws.id === 'w_rail') this.pierce(u, h.u, [hx, hy, hz], [ex, ey, ez], ws, dmg * 0.8, pen, g.t - t); } this.damage(h.u, dmg * fall, pen, h.zone, u, { crit: Math.random() < crit, w: ws.id, st: ws.st }); if (ws.arc) { const v = [...this.units.values()].find(v => v !== h.u && !v.dead && this.hostile(u, v) && dist2(v.b.x, v.b.z, h.u.b.x, h.u.b.z) < 16); if (v) { this.damage(v, dmg * 0.6, pen, Z.torso, u, { w: ws.id, st: ws.st }); this.ev(v.b.x, v.b.z, 's', h.u.id, 9, r1(v.b.x), r1(v.b.y + 5), r1(v.b.z), 2, 'arc'); } } }
+      if (h) { anyHit = true; const pl = u.kind === 'player', fall = (1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1)) * (pl ? preHit(u, m, ws, h.u, u.clock) : 1); if (pl && this.fair(u, h.u)) { onShot(this, u, m, ws, h.u, dmg, hx, hy, hz, ex, ez); if (ws.id === 'w_sniper' || ws.id === 'w_rail') this.pierce(u, h.u, [hx, hy, hz], [ex, ey, ez], ws, dmg * 0.8, pen, g.t - t); } this.damage(h.u, dmg * fall, pen, h.zone, u, { crit: Math.random() < crit, w: ws.id, st: ws.st }); if (ws.arc) { const v = [...this.units.values()].find(v => v !== h.u && !v.dead && this.hostile(u, v) && dist2(v.b.x, v.b.z, h.u.b.x, h.u.b.z) < 16); if (v) { this.damage(v, dmg * 0.6, pen, Z.torso, u, { w: ws.id, st: ws.st }); this.ev(v.b.x, v.b.z, 's', h.u.id, 9, r1(v.b.x), r1(v.b.y + 5), r1(v.b.z), 2, 'arc'); } } }
       else if (g.kind === 3) this.hurtProp(g.id, dmg, u.id); else this.hitTraffic(o, [ex, ey, ez], t, dmg, u.id);
       this.ev(o[0], o[2], 's', u.id, m, r1(hx), r1(hy), r1(hz), h ? 2 : g.kind ? 1 : 0, ws.fx);
     }
@@ -154,7 +156,7 @@ export class Room {
   }
   wells: { x: number; y: number; z: number; t: number; own: number; r: number }[] = [];
   explode(x: number, y: number, z: number, r: number, dmg: number, own: Unit | null, fx: string, w: string, skip?: Unit) {
-    for (const v of this.units.values()) { if (v.dead || (own && v !== own && !this.hostile(own, v))) continue; const d = Math.hypot(v.b.x - x, v.b.y + (v.b.tf > 0.5 ? 1.5 : 4) - y, v.b.z - z) - 2.2; if (d > r) continue; const f = 1 - 0.65 * clamp(d / r, 0, 1); this.damage(v, dmg * f * (v === own ? 0.35 : 1), 0.1, y - v.b.y < 2.5 ? Z.legs : Z.torso, own, { splash: true, w, stag: dmg * f * 0.25 }); if (v !== skip) { const l = Math.hypot(v.b.x - x, v.b.z - z) || 1; v.b.vx += (v.b.x - x) / l * f * dmg * 0.09; v.b.vz += (v.b.z - z) / l * f * dmg * 0.09; } }
+    for (const v of this.units.values()) { if (v.dead || (own && v !== own && !this.hostile(own, v))) continue; const d = Math.hypot(v.b.x - x, v.b.y + (v.b.tf > 0.5 ? 1.5 : 4) - y, v.b.z - z) - 2.2; if (d > r) continue; const f = 1 - 0.65 * clamp(d / r, 0, 1); this.damage(v, dmg * f * (v === own ? 0.35 : 1), 0.1, y - v.b.y < 2.5 ? Z.legs : Z.torso, own, { splash: true, w, stag: dmg * f * 0.25 }); if (v !== skip && (!own || v === own || this.fair(own, v))) { const l = Math.hypot(v.b.x - x, v.b.z - z) || 1; v.b.vx += (v.b.x - x) / l * f * dmg * 0.09; v.b.vz += (v.b.z - z) / l * f * dmg * 0.09; } }
     this.col.propsNear(x, z, r, i => { const p = this.col.w.props[i]; if (Math.hypot(p.x - x, p.z - z) < r + PROP[p.k].r && Math.abs(p.y + 2 - y) < r + 6) this.hurtProp(i, dmg * 1.2, own?.id ?? 0); });
     for (let i = 0; i < TRAFFIC.length; i++) { if (this.traf.has(i)) continue; trafficPos(i, worldTime(this.t), car); if (Math.hypot(car.x - x, car.y - y, car.z - z) < r + 2) this.wreck(i, own?.id ?? 0); }
   }
@@ -168,16 +170,16 @@ export class Room {
   // ------------------------------------------------------------------ melee, ramming, abilities
   private meleeWeapon(u: Unit): [WStats | null, number] { for (const m of [0, 1]) { const w = u.s.weapons[m]; if (w && (w.kind === 'melee' || w.kind === 'shield') && u.hp[m === 0 ? Z.armR : Z.armL] > 0) return [w, m]; } return [null, u.hp[Z.armR] > 0 ? 0 : 1]; }
   private startMelee(u: Unit, k: number) { const bst = u.b.tf === 1;
-    if (u.hp[Z.armR] <= 0 && u.hp[Z.armL] <= 0) return; const [w, m] = this.meleeWeapon(u), rate = 60 / (bst ? 100 : w?.rpm ?? 105) * (u.act > 0 && u.s.ability === 'overdrive' ? 0.75 : 1); if (w && u.b.energy < w.en) return; if (w) u.b.energy -= w.en;
+    if (u.hp[Z.armR] <= 0 && u.hp[Z.armL] <= 0 && u.kind !== 'player') return; const [w, m] = this.meleeWeapon(u), rate = 60 / (bst ? 100 : w?.rpm ?? 105) * (u.act > 0 && u.s.ability === 'overdrive' ? 0.75 : 1); if (w && u.b.energy < w.en && u.kind !== 'player') return; if (w) u.b.energy = Math.max(0, u.b.energy - w.en);
     if (k === 0) { u.combo = u.comboT > 0 ? (u.combo % 3) + 1 : 1; k = u.combo; } if (k === 4 && this.finisher(u)) k = 5;
     const dur = rate * (k === 4 ? 1.75 : k === 5 ? 1.9 : k === 6 ? 1.3 : k === 3 ? 1.2 : 1); u.mel = { k, t: 0, dur, at: dur * (k === 4 ? 0.55 : 0.4), done: false, w: m }; if (u.cloak) { u.cloak = false; u.act = 0; } u.invuln = 0; const f = k === 6 ? 24 : k === 4 ? 10 : 7; u.b.vx += Math.sin(u.b.yaw) * f; u.b.vz += Math.cos(u.b.yaw) * f; this.ev(u.b.x, u.b.z, 'm', u.id, k, Math.round(dur * 1000), w?.fx ?? 'fist', m);
   }
   private inReach(u: Unit, v: Unit, reach: number) { const dx = v.b.x - u.b.x, dz = v.b.z - u.b.z, d = Math.hypot(dx, dz); return d < reach + 1.2 + (v.scale - 1) * 2 && Math.abs(v.b.y - u.b.y) < 7 * v.scale && Math.abs(wrap(Math.atan2(dx, dz) - u.b.yaw)) < 1.15 + (d < 3.5 ? 1 : 0); }
   private finisher(u: Unit) { for (const v of this.units.values()) if (!v.dead && !v.downed && v.stagT > 0 && v.hp[Z.core] < v.max[Z.core] * 0.4 && this.hostile(u, v) && this.inReach(u, v, 8)) return v; return null; }
   private meleeHit(u: Unit, k: number) {
-    const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === 'rage' ? 1.6 : 1), reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k]; let hit = false; const pl = u.kind === 'player'; if (pl) onSwing(this, u, k, w);
+    const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === 'rage' ? 1.6 : 1) * (u.hp[Z.armR] <= 0 && u.hp[Z.armL] <= 0 ? 0.5 : 1) /* no arms left: a shove */, reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k]; let hit = false; const pl = u.kind === 'player'; if (pl) onSwing(this, u, k, w);
     for (const v of [...this.units.values()]) {
-      if (v.dead || !this.hostile(u, v) || !this.inReach(u, v, reach)) continue; hit = true;
+      if (v.dead || !this.hostile(u, v) || !this.inReach(u, v, reach) || !this.fair(u, v)) continue; hit = true;
       const zone = k === 5 ? Z.core : u.pitch > 0.3 ? Z.head : u.pitch < -0.38 ? Z.legs : [Z.torso, Z.armL, Z.armR, Z.torso][k & 3]; const l = Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) || 1, kb = k === 4 || k === 6 ? 17 : k === 3 ? 11 : 4; v.b.vx += (v.b.x - u.b.x) / l * kb / v.scale; v.b.vz += (v.b.z - u.b.z) / l * kb / v.scale;
       if (pl) onMelee(this, u, v, w, base); this.damage(v, base * mul * (pl ? meleeMul(u, v, w) : 1), w?.pen ?? 0.05, zone, u, { melee: true, crit: Math.random() < (w?.crit ?? 0.03) + u.s.crit, w: w?.id ?? 'fist', st: w?.st, stag: (bite ? 20 : w?.stagger ?? 14) * (k === 4 ? 2.2 : k === 3 || k === 6 ? 1.5 : 1), pierce: k === 4 || k === 5 });
       if (w?.splash) this.explode(v.b.x, v.b.y + 1, v.b.z, w.splash + 3, base * 0.25, u, 'shock', w.id, v);
@@ -207,14 +209,14 @@ export class Room {
     else if (a === 'cloak') u.cloak = true;
     else if (a === 'well') { const p = this.aimPoint(u, i, 120, 0); this.wells.push({ x: p[0], y: p[1], z: p[2], t: s.abDur, own: u.id, r: 26 }); this.ev(p[0], p[2], 'gw', r1(p[0]), r1(p[1]), r1(p[2]), s.abDur); }
   }
-  foes(u: Unit, r: number) { return [...this.units.values()].filter(v => !v.dead && this.hostile(u, v) && Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) < r + 2 && Math.abs(v.b.y - u.b.y) < 14); }
+  foes(u: Unit, r: number) { return [...this.units.values()].filter(v => !v.dead && this.hostile(u, v) && this.fair(u, v) && Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) < r + 2 && Math.abs(v.b.y - u.b.y) < 14); }
   later: { at: number; f: () => void }[] = [];
   private turret(u: Unit): Input { if (u.def === 'dronelet') { const o = this.units.get(u.owner); if (!o || o.dead) u.bleed = 0; else { const a = this.sec * 1.5 + u.slot * Math.PI; u.b.x += (o.b.x + Math.cos(a) * 6 - u.b.x) * 0.2; u.b.z += (o.b.z + Math.sin(a) * 6 - u.b.z) * 0.2; u.b.y += (o.b.y + 10 + Math.sin(a * 2) - u.b.y) * 0.2; u.b.vx = u.b.vy = u.b.vz = 0; u.b.energy = 99; } } if ((u.bleed -= TICK) <= 0) { u.dead = true; u.gone = 5; return NOIN; } let best: Unit | null = null, bd = 130; for (const v of this.units.values()) { if (v.dead || v.cloak || !this.hostile(u, v) || v.owner === u.owner && u.owner) continue; const d = dist2(v.b.x, v.b.z, u.b.x, u.b.z); if (d < bd && this.col.los(u.b.x, u.b.y + 6, u.b.z, v.b.x, v.b.y + 4, v.b.z)) { bd = d; best = v; } } if (!best) return { ...NOIN, yaw: u.b.yaw }; const p = pivot(u.b, u.b.yaw, 1, u.rig), dx = best.b.x - p[0], dy = best.b.y + 4.5 * (best.b.tf > 0.5 ? 0.35 : 1) - p[1], dz = best.b.z - p[2]; return { seq: 0, b: B.fireR, yaw: Math.atan2(dx, dz), pitch: Math.atan2(dy, Math.hypot(dx, dz)), rt: 0 }; }
 
   // ------------------------------------------------------------------ damage model
   damage(v: Unit, amt: number, pen: number, zone: number, src: Unit | null, o: Hit) {
-    if (v.dead || v.invuln > 0 || v.safe || (src && src !== v && !this.hostile(src, v))) return;
-    if (src && src.safe) return; let fl = 0; if (o.crit) { amt *= 1.65; fl |= 1; } if (zone === Z.head) amt *= 1.35; amt *= v.takeMul; if (v.stone > 0) { if (src && src !== v && !src.stone) { const q = Math.min(120, amt * 0.5); amt = 0; this.damage(src, q, 0.5, Z.torso, v, { w: 'super' }); } return; } if (v.act > 0 && v.s.ability === 'bastion') amt *= 0.45; if (src && !o.melee) for (const g of this.units.values()) if (g.dome > 0 && !this.hostile(g, v) && dist2(g.b.x, g.b.z, v.b.x, v.b.z) < 13) { if (dist2(g.b.x, g.b.z, src.b.x, src.b.z) > 13) { amt *= 0.2; fl |= 8; } break; }
+    const toy = v.kind === 'dummy'; if (v.dead || v.invuln > 0 || (v.safe && !toy) || (src && src !== v && !this.hostile(src, v))) return;
+    if (src && src.safe && !toy) return; /* the plaza is safe: weapons work there, but only the practice robots feel them */ let fl = 0; if (o.crit) { amt *= 1.65; fl |= 1; } if (zone === Z.head) amt *= 1.35; amt *= v.takeMul; if (v.stone > 0) { if (src && src !== v && !src.stone) { const q = Math.min(120, amt * 0.5); amt = 0; this.damage(src, q, 0.5, Z.torso, v, { w: 'super' }); } return; } if (v.act > 0 && v.s.ability === 'bastion') amt *= 0.45; if (src && !o.melee) for (const g of this.units.values()) if (g.dome > 0 && !this.hostile(g, v) && dist2(g.b.x, g.b.z, v.b.x, v.b.z) < 13) { if (dist2(g.b.x, g.b.z, src.b.x, src.b.z) > 13) { amt *= 0.2; fl |= 8; } break; }
     if (o.st === 'burn') { v.burn = 4; v.burnBy = src?.id ?? 0; v.chill = 0; } else if (o.st === 'chill') { v.chill = 2.6; v.burn = 0; } else if (o.st === 'shock') v.shock = 2;
     if (v.blocking && src) { const a = Math.abs(wrap(Math.atan2(src.b.x - v.b.x, src.b.z - v.b.z) - v.b.yaw)); if (a < 1.2) { if (o.melee && v.clock - v.blockT < 0.28 && !src.brain?.def.boss) { src.stagT = 1.3; src.b.root = 1.3; src.stag = 0; this.ev(v.b.x, v.b.z, 'pr', v.id, src.id); return; } const hasS = v.s.weapons.some(w => w?.kind === 'shield'); let red = (o.melee ? 0.7 : 0.25) + (hasS ? 0.3 : 0) + v.s.block; if (o.pierce) red *= 0.5; amt *= 1 - Math.min(0.92, red); v.b.energy = Math.max(0, v.b.energy - amt * 0.08); fl |= 8; } }
     v.hurtAt = this.sec; v.repairing = false; if (v.cloak) { v.reveal = 1; }
@@ -234,7 +236,7 @@ export class Room {
     this.evAll('k', src?.id ?? 0, v.id, w, src ? src.name : '', v.name, src?.def ?? '', v.def); v.ses?.count('deaths', 1); this.mode.kill(v, src);
   }
   private reviving(u: Unit, dt: number) { for (const v of this.units.values()) if (v.downed && !v.dead && v !== u && !this.hostile(u, v) && dist2(v.b.x, v.b.z, u.b.x, u.b.z) < 9) { v.revive += dt * u.s.repair / 3.5; v.bleed += dt; if (v.revive >= 1) { v.downed = false; v.revive = 0; v.hp[Z.core] = v.max[Z.core] * 0.5; for (let k = 0; k < 6; k++) v.hp[k] = Math.max(v.hp[k], v.max[k] * 0.35); v.invuln = 1.5; this.evAll('rv', v.id, u.id); } return; } }
-  respawn(u: Unit, x: number, z: number, yaw = 0, y?: number) { u.dead = u.downed = false; u.heal(); const f = y ?? this.col.floor(x, z, terrainY(x, z), 2); Object.assign(u.b, { x, y: f, z, vx: 0, vy: 0, vz: 0, yaw, veh: 0, tf: 0, root: 0, free: 0, ground: 1 }); u.invuln = 3; u.lastBy.clear(); u.cd = 0; u.hist.fill(0); this.evAll('rs', u.id, x, z); }
+  respawn(u: Unit, x: number, z: number, yaw = 0, y?: number) { u.dead = u.downed = false; u.heal(); const f = y ?? this.col.floor(x, z, terrainY(x, z), 2); Object.assign(u.b, { x, y: f, z, vx: 0, vy: 0, vz: 0, yaw, veh: 0, tf: 0, root: 0, free: 0, ground: 1 }); u.invuln = 3; u.safe = this.mode.safeAt(x, z); u.lastBy.clear(); u.cd = 0; u.hist.fill(0); this.evAll('rs', u.id, x, z); }
 
   // ------------------------------------------------------------------ world state
   private stepWorld(P: Unit[]) {

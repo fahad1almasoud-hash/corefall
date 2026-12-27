@@ -92,6 +92,8 @@ export function stepBody(b: Body, i: Input, s: RStats, c: Collider, dt = TICK): 
   if (wet) g *= 0.45;
   b.vy = Math.max(b.vy - g * dt, -70);
 
+  // Inside something already (slid down along a wall, stood up under a low roof, dropped beside a ledge)? Every step would be refused and the robot would never move again: slide it out to the nearest free place.
+  if (c.blocked(b.x, b.z, b.y, RADIUS, h, step)) { const q = c.free(b.x, b.z, b.y, RADIUS, h, step); if (q) { const dx = q[0] - b.x, dz = q[1] - b.z, l = Math.hypot(dx, dz), k = l < 0.3 ? 1 : Math.min(1, 18 * dt / l); b.x += dx * k; b.z += dz * k; } else { b.y = Math.max(b.y, c.floor(b.x, b.z, 400, 0)); b.vy = 0; } }
   // integrate horizontally in substeps so fast vehicles cannot tunnel through walls
   const dist = Math.hypot(b.vx, b.vz) * dt, n = Math.max(1, Math.ceil(dist / 1.1)); const px = b.x, pz = b.z;
   for (let k = 0; k < n; k++) {

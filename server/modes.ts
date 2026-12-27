@@ -27,7 +27,9 @@ interface Mission { def: MissionDef; st: 'idle' | 'on' | 'cool'; t: number; wave
 export class FreeRoam extends Mode {
   kind = 'roam'; ms: Mission[] = MISSIONS.map(def => ({ def, st: 'idle', t: 0, wave: 0, left: 0, units: [], ally: 0, done: 0, who: new Set() })); camps: { units: number[]; at: number }[] = []; event: { id: string; x: number; z: number; until: number; boss: number } | null = null; evT = 150; evN = 0; gid = 1;
   constructor(public coop = false) { super(); }
-  init() { const w = this.room.col.w; this.camps = w.camps.map(() => ({ units: [], at: 0 })); for (const n of w.nodes) this.node(n.x, n.y, n.z, n.tier); }
+  init() { const w = this.room.col.w; this.camps = w.camps.map(() => ({ units: [], at: 0 })); for (const n of w.nodes) this.node(n.x, n.y, n.z, n.tier); for (let i = 0; i < 4; i++) this.toy(i); }
+  /** Practice robots around the plaza: every attack button does something from the very first second, and hitting them is harmless fun. */
+  private toys: number[] = []; private toy(i: number) { const a = i * Math.PI / 2 + Math.PI / 4, [x, z] = this.freeSpot(HUB.x + Math.sin(a) * 33, HUB.z + Math.cos(a) * 33), u = this.room.spawnNpc(['raider', 'scrapper', 'lancer', 'bulwark'][i], x, z, {}); u.kind = 'dummy'; u.brain = null; u.b.yaw = Math.atan2(HUB.x - x, HUB.z - z); u.max = u.max.map(m => m * 0.7); u.hp = [...u.max]; this.toys[i] = u.id; }
   private node(x: number, y: number, z: number, tier: number) { this.room.addPick('node', x, y, z, tier); }
   join(u: Unit) { const a = Math.random() * 6.28; this.room.respawn(u, HUB.x + Math.sin(a) * 22, HUB.z + Math.cos(a) * 22, a); u.invuln = 1; }
   safeAt(x: number, z: number) { return dist2(x, z, HUB.x, HUB.z) < HUB.r; }
@@ -68,7 +70,7 @@ export class FreeRoam extends Mode {
   }
   private back: { at: number; x: number; y: number; z: number; tier: number }[] = [];
   tick(dt: number) {
-    const R = this.room, P = R.players(); for (const u of P) { if (u.dead && (u.respawn -= dt) <= 0) this.join(u); }
+    const R = this.room, P = R.players(); for (const u of P) { if (u.dead && (u.respawn -= dt) <= 0) this.join(u); } if (R.n % 120 === 0) this.toys.forEach((id, i) => { if (!R.units.has(id)) this.toy(i); });
     for (const m of this.ms) if (m.st === 'on' && m.def.kind === 'race') for (const u of P) if (m.who.has(u.id) && !u.dead) { const q = m.def.pts![m.wave]; if (q && dist2(u.b.x, u.b.z, q[0], q[1]) < 17) { m.wave++; m.left--; m.done++; R.evAll('rg', m.def.id, m.wave); if (m.left <= 0) { const spare = m.t; this.end(m, true); if (spare > m.def.time * 0.3) for (const id of m.who) R.units.get(id)?.ses?.reward({ xp: 80, cr: 150, al: 20, cy: 0 }, 'fast'); } else this.cast(m); break; } }
     if (R.n % 15) return; const s = dt * 15;
     for (const u of P) if (!u.dead && u.ses) for (const x of SECRETS) if (dist2(u.b.x, u.b.z, x.x, x.z) < x.r && (x.y == null || (x.y > 0 ? u.b.y > x.y : u.b.y < x.y + 4))) u.ses.discover(x.id);

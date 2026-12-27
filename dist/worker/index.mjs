@@ -1254,6 +1254,17 @@ function stepBody(b, i, s, c, dt = TICK) {
   }
   if (wet) g *= 0.45;
   b.vy = Math.max(b.vy - g * dt, -70);
+  if (c.blocked(b.x, b.z, b.y, RADIUS, h, step)) {
+    const q = c.free(b.x, b.z, b.y, RADIUS, h, step);
+    if (q) {
+      const dx = q[0] - b.x, dz = q[1] - b.z, l = Math.hypot(dx, dz), k = l < 0.3 ? 1 : Math.min(1, 18 * dt / l);
+      b.x += dx * k;
+      b.z += dz * k;
+    } else {
+      b.y = Math.max(b.y, c.floor(b.x, b.z, 400, 0));
+      b.vy = 0;
+    }
+  }
   const dist = Math.hypot(b.vx, b.vz) * dt, n = Math.max(1, Math.ceil(dist / 1.1));
   const px = b.x, pz = b.z;
   for (let k = 0; k < n; k++) {
@@ -1550,6 +1561,14 @@ var Collider = class {
       if (p.y + d.h > lo && p.y < hi && Math.hypot(p.x - x, p.z - z) < r + d.r * 0.8) hit = i + 2;
     });
     return hit;
+  }
+  /** Nearest place around (x, z) where a body of this size fits, or null. Only asked when somebody is inside something. */
+  free(x, z, y, r, h, step) {
+    for (let d = 0.25; d < 45; d += d < 4 ? 0.25 : 1) for (let k = 0; k < 16; k++) {
+      const a = k * Math.PI / 8, nx = x + Math.sin(a) * d, nz = z + Math.cos(a) * d;
+      if (!this.blocked(nx, nz, y, r, h, step)) return [nx, nz];
+    }
+    return null;
   }
   /** Ray against solids, terrain and props. Direction must be normalised. */
   ray(ox, oy, oz, dx, dy, dz, max, props = true) {
@@ -1924,7 +1943,7 @@ function stepPools(r, dt) {
   }
   r.pools = r.pools.filter((p) => p.t > 0);
 }
-var near = (r, u, x, y, z, rad) => [...r.units.values()].filter((v) => !v.dead && r.hostile(u, v) && Math.hypot(v.b.x - x, v.b.z - z) < rad + 1.8 * v.scale && Math.abs(v.b.y - y) < 16);
+var near = (r, u, x, y, z, rad) => [...r.units.values()].filter((v) => !v.dead && r.hostile(u, v) && r.fair(u, v) && Math.hypot(v.b.x - x, v.b.z - z) < rad + 1.8 * v.scale && Math.abs(v.b.y - y) < 16);
 var LEAP = /* @__PURE__ */ new Set(["jamr", "raad", "jabal", "rex", "faris", "burkan"]);
 function castSuper(r, u, i, leapt = false) {
   const b = u.b, id = u.look.hero ?? "tariq", d = dirOf(i.yaw, 0), sn = Math.sin(i.yaw), cs = Math.cos(i.yaw), x0 = b.x, y0 = b.y, z0 = b.z, M2 = u.dmgMul;
@@ -3044,7 +3063,7 @@ var Room = class {
         w.ammo = ws.mag;
       }
     }
-    const beast = s.veh.kind === "beast" && b.tf === 1, busy = b.root > 0 || b.tf > 0.12 && b.tf < 0.88 || u.downed || rep || u.safe;
+    const beast = s.veh.kind === "beast" && b.tf === 1, busy = b.root > 0 || b.tf > 0.12 && b.tf < 0.88 || u.downed || rep;
     const canBlock = on(B.block) && !busy && b.tf === 0 && !u.mel;
     if (canBlock && !u.blocking) u.blockT = u.clock;
     u.blocking = canBlock;
@@ -3115,6 +3134,10 @@ var Room = class {
     }
     return best ? { u: best, t: bt, zone: bz } : null;
   }
+  /** May `u` push, freeze or hurt `v`? Nobody in the plaza can, and nobody can from inside it, except the practice robots. */
+  fair(u, v) {
+    return v.kind === "dummy" || !u.safe && !v.safe;
+  }
   hostile(a, b) {
     if (a === b || b.owner === a.id || a.owner === b.id) return false;
     return this.mode.hostile(a, b);
@@ -3177,7 +3200,7 @@ var Room = class {
       if (h) {
         anyHit = true;
         const pl = u.kind === "player", fall = (1 - 0.55 * clamp((t / ws.range - 0.5) / 0.5, 0, 1)) * (pl ? preHit(u, m, ws, h.u, u.clock) : 1);
-        if (pl) {
+        if (pl && this.fair(u, h.u)) {
           onShot(this, u, m, ws, h.u, dmg, hx, hy, hz, ex, ez);
           if (ws.id === "w_sniper" || ws.id === "w_rail") this.pierce(u, h.u, [hx, hy, hz], [ex, ey, ez], ws, dmg * 0.8, pen, g.t - t);
         }
@@ -3290,7 +3313,7 @@ var Room = class {
       if (d > r) continue;
       const f = 1 - 0.65 * clamp(d / r, 0, 1);
       this.damage(v, dmg * f * (v === own ? 0.35 : 1), 0.1, y - v.b.y < 2.5 ? Z.legs : Z.torso, own, { splash: true, w, stag: dmg * f * 0.25 });
-      if (v !== skip) {
+      if (v !== skip && (!own || v === own || this.fair(own, v))) {
         const l = Math.hypot(v.b.x - x, v.b.z - z) || 1;
         v.b.vx += (v.b.x - x) / l * f * dmg * 0.09;
         v.b.vz += (v.b.z - z) / l * f * dmg * 0.09;
@@ -3352,10 +3375,10 @@ var Room = class {
   }
   startMelee(u, k) {
     const bst = u.b.tf === 1;
-    if (u.hp[Z.armR] <= 0 && u.hp[Z.armL] <= 0) return;
+    if (u.hp[Z.armR] <= 0 && u.hp[Z.armL] <= 0 && u.kind !== "player") return;
     const [w, m] = this.meleeWeapon(u), rate = 60 / (bst ? 100 : w?.rpm ?? 105) * (u.act > 0 && u.s.ability === "overdrive" ? 0.75 : 1);
-    if (w && u.b.energy < w.en) return;
-    if (w) u.b.energy -= w.en;
+    if (w && u.b.energy < w.en && u.kind !== "player") return;
+    if (w) u.b.energy = Math.max(0, u.b.energy - w.en);
     if (k === 0) {
       u.combo = u.comboT > 0 ? u.combo % 3 + 1 : 1;
       k = u.combo;
@@ -3382,12 +3405,12 @@ var Room = class {
     return null;
   }
   meleeHit(u, k) {
-    const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === "rage" ? 1.6 : 1), reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k];
+    const [w] = this.meleeWeapon(u), bite = u.b.tf === 1, base = (bite ? 62 + u.s.str * 1.9 : w ? w.dmg * (0.75 + u.s.str / 90) : 45 + u.s.str * 1.1) * u.dmgMul * (u.act > 0 && u.s.ability === "rage" ? 1.6 : 1) * (u.hp[Z.armR] <= 0 && u.hp[Z.armL] <= 0 ? 0.5 : 1), reach = (bite ? 7.4 : w?.reach ?? 5.6) * (bite ? Math.max(0.9, u.scale) : u.scale), mul = [1, 1, 1.1, 1.45, 2, 5, 1.7][k];
     let hit = false;
     const pl = u.kind === "player";
     if (pl) onSwing(this, u, k, w);
     for (const v of [...this.units.values()]) {
-      if (v.dead || !this.hostile(u, v) || !this.inReach(u, v, reach)) continue;
+      if (v.dead || !this.hostile(u, v) || !this.inReach(u, v, reach) || !this.fair(u, v)) continue;
       hit = true;
       const zone = k === 5 ? Z.core : u.pitch > 0.3 ? Z.head : u.pitch < -0.38 ? Z.legs : [Z.torso, Z.armL, Z.armR, Z.torso][k & 3];
       const l = Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) || 1, kb = k === 4 || k === 6 ? 17 : k === 3 ? 11 : 4;
@@ -3552,7 +3575,7 @@ var Room = class {
     }
   }
   foes(u, r) {
-    return [...this.units.values()].filter((v) => !v.dead && this.hostile(u, v) && Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) < r + 2 && Math.abs(v.b.y - u.b.y) < 14);
+    return [...this.units.values()].filter((v) => !v.dead && this.hostile(u, v) && this.fair(u, v) && Math.hypot(v.b.x - u.b.x, v.b.z - u.b.z) < r + 2 && Math.abs(v.b.y - u.b.y) < 14);
   }
   later = [];
   turret(u) {
@@ -3588,8 +3611,9 @@ var Room = class {
   }
   // ------------------------------------------------------------------ damage model
   damage(v, amt, pen, zone, src, o) {
-    if (v.dead || v.invuln > 0 || v.safe || src && src !== v && !this.hostile(src, v)) return;
-    if (src && src.safe) return;
+    const toy = v.kind === "dummy";
+    if (v.dead || v.invuln > 0 || v.safe && !toy || src && src !== v && !this.hostile(src, v)) return;
+    if (src && src.safe && !toy) return;
     let fl = 0;
     if (o.crit) {
       amt *= 1.65;
@@ -3764,6 +3788,7 @@ var Room = class {
     const f = y ?? this.col.floor(x, z, terrainY(x, z), 2);
     Object.assign(u.b, { x, y: f, z, vx: 0, vy: 0, vz: 0, yaw, veh: 0, tf: 0, root: 0, free: 0, ground: 1 });
     u.invuln = 3;
+    u.safe = this.mode.safeAt(x, z);
     u.lastBy.clear();
     u.cd = 0;
     u.hist.fill(0);
@@ -3989,6 +4014,18 @@ var FreeRoam = class extends Mode {
     const w = this.room.col.w;
     this.camps = w.camps.map(() => ({ units: [], at: 0 }));
     for (const n of w.nodes) this.node(n.x, n.y, n.z, n.tier);
+    for (let i = 0; i < 4; i++) this.toy(i);
+  }
+  /** Practice robots around the plaza: every attack button does something from the very first second, and hitting them is harmless fun. */
+  toys = [];
+  toy(i) {
+    const a = i * Math.PI / 2 + Math.PI / 4, [x, z] = this.freeSpot(HUB.x + Math.sin(a) * 33, HUB.z + Math.cos(a) * 33), u = this.room.spawnNpc(["raider", "scrapper", "lancer", "bulwark"][i], x, z, {});
+    u.kind = "dummy";
+    u.brain = null;
+    u.b.yaw = Math.atan2(HUB.x - x, HUB.z - z);
+    u.max = u.max.map((m) => m * 0.7);
+    u.hp = [...u.max];
+    this.toys[i] = u.id;
   }
   node(x, y, z, tier) {
     this.room.addPick("node", x, y, z, tier);
@@ -4229,6 +4266,9 @@ var FreeRoam = class extends Mode {
     for (const u of P2) {
       if (u.dead && (u.respawn -= dt) <= 0) this.join(u);
     }
+    if (R2.n % 120 === 0) this.toys.forEach((id, i) => {
+      if (!R2.units.has(id)) this.toy(i);
+    });
     for (const m of this.ms) if (m.st === "on" && m.def.kind === "race") {
       for (const u of P2) if (m.who.has(u.id) && !u.dead) {
         const q = m.def.pts[m.wave];
@@ -5049,7 +5089,7 @@ var Hub = class {
   open(c) {
     const s = new Session(this, c);
     this.ses.add(s);
-    s.send({ t: "hi", v: PROTO, code: !!this.opt.code });
+    s.send({ t: "hi", v: PROTO, b: false ? "" : "0.4.1", code: !!this.opt.code });
     return s;
   }
   close(s, c) {
@@ -5452,6 +5492,10 @@ var Hub = class {
     if (!u || !s.room || u.dead || s.room.sec < u.emoT) return;
     u.emoT = s.room.sec + 0.7;
     s.room.ev(u.b.x, u.b.z, "em", u.id, Math.max(0, Math.min(4, m.k | 0)));
+  }
+  /** Back to the plaza from anywhere: the way out of any corner of the map. */
+  on_home(s) {
+    if (s.unit && s.room?.mode.kind === "roam") s.room.mode.join(s.unit);
   }
   on_roam(s, m) {
     this.leaveLobby(s);

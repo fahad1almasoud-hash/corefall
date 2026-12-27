@@ -10,6 +10,8 @@ export class Net {
     ws.onmessage = e => { if (ws !== this.ws) return; this.last = performance.now(); if (typeof e.data === 'string') { this.bytes += e.data.length; const m = JSON.parse(e.data); if (m.t === 'pong') { const now = performance.now(); this.ping = this.ping ? this.ping * 0.7 + (now - m.c) * 0.3 : now - m.c; } else if (m.t === 'kick') { this.stop = true; this.on(m); } else this.on(m); } else { this.bytes += e.data.byteLength; this.onSnap(decodeSnap(e.data)); } };
     if (!this.dog) { this.dog = setInterval(() => this.watch(), 1000); document.addEventListener('visibilitychange', () => { if (!document.hidden) this.wake(); }); addEventListener('online', () => this.wake()); addEventListener('pageshow', () => this.wake()); addEventListener('focus', () => this.wake()); }
   }
+  /** Take the account back after it was opened on another phone. */
+  again() { this.stop = false; this.tries = 0; this.lost(); clearTimeout(this.rt); this.connect(); }
   private rt: any = 0; private dog: any = 0; private since = 0; last = 0; private asked = 0;
   /** The socket is gone or useless: tell the UI once and dial again, quickly at first. */
   private lost() { const was = this.open; this.open = false; const w = this.ws; this.ws = null; if (w) { w.onopen = w.onclose = w.onerror = w.onmessage = null; try { w.close(); } catch { /**/ } } if (this.stop) return; if (was) this.onState('off'); clearTimeout(this.rt); this.rt = setTimeout(() => this.connect(), Math.min(5000, 250 * 1.7 ** this.tries++)); }

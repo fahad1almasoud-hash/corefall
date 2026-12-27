@@ -28,7 +28,7 @@ client/
   render/        tex (generated textures), post (HDR, bloom, AO, FXAA, grade), kit + mechmat (hard-surface modelling), parts3d, heads, gear,
                  shells + shells2 (vehicles, beasts), robot (animation + transformation), city, landmarks, sky, fx
   hud.ts  hangar.ts  input.ts  audio.ts  ui/app.ts
-tests/           run.ts (network), sim.ts (scenarios), net.ts (six players over bad lines), phone.mjs + duo.mjs (touch browsers)
+tests/           run.ts (network), sim.ts (scenarios), net.ts (six players over bad lines), phone.mjs + duo.mjs (touch browsers), touch.mjs (finger numbers, every attack button), monkey.mjs (random child), sizes.mjs (screens), account.mjs (one name, two phones)
 ```
 
 ## Networking
